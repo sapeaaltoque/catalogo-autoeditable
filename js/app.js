@@ -18,6 +18,7 @@ function mostrarProductos(productos) {
     .map(
       (p) => `
     <article class="tarjeta">
+      <div class="foto"></div>
       <h2>${p.nombre}</h2>                               
       <p class="precio">S/ ${p.precio.toFixed(2)}</p>
     </article>
