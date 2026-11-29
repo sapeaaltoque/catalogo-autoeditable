@@ -23,3 +23,4 @@ function doGet(e) {
     .createTextOutput(JSON.stringify(fichas))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
