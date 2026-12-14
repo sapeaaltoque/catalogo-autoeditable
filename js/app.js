@@ -17,6 +17,11 @@ function mostrarProductos(productos) {
   // 1. Colador: solo pasan los que tienen la casilla visible marcada
   const visibles = productos.filter((p) => p.visible === true);
 
+  // 1b. Fila con preferencia: primero Ofertas, luego Nuevos, luego el resto.
+  //     sort compara de a dos (a y b): si la resta da negativo, "a" va antes.
+  //     Dentro de cada grupo se respeta el orden de la hoja.
+  visibles.sort((a, b) => prioridad(a) - prioridad(b));
+
   catalogo.innerHTML = visibles
     .map((p) => {
       // 2. ¿Hay oferta? Debe tener precio_oferta y ser menor al precio normal
@@ -44,4 +49,12 @@ function mostrarProductos(productos) {
         </article>`;
     })
     .join("");
+}
+
+// Le da un "número de turno" a cada producto: el más bajo pasa primero.
+function prioridad(p) {
+  const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
+  if (hayOferta) return 0;            // Ofertas
+  if (p.destacado === true) return 1; // Nuevos
+  return 2;                           // Todos los demás
 }
