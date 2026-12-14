@@ -1,18 +1,48 @@
+/* ===== ESTILOS BASE DE SAPEAALTOQUE =====
+   Este archivo es igual para TODAS las tiendas.
+   Los colores de cada tienda van en su archivo de tema (ej: css/tema-sileliz.css),
+   que se carga DESPUÉS en index.html y gana porque "el último que habla, manda".
+
+   ===== 1. VARIABLES POR DEFECTO =====
+   Si una tienda no trae tema, se usan estos valores.                  */
+:root {
+  /* Colores (los que cambian por tienda se repiten en el tema) */
+  --color-primario: #E50010;   /* rojo genérico para ofertas */
+  --color-texto: #111111;
+  --color-gris: #8A8A8A;
+  --color-fondo: #F6F6F6;
+  --color-blanco: #FFFFFF;
+  --color-borde: #E5E5E5;
+  --color-foto: #E9E9E9;       /* hueco de la foto mientras no hay imagen */
+  --color-whatsapp: #25D366;   /* igual para todas: es el color de WhatsApp */
+  --color-deshabilitado: #D7D7D7;
+
+  /* Tipografía */
+  --fuente: system-ui, sans-serif;
+
+  /* Medidas (iguales para todas las tiendas) */
+  --radio-tarjeta: 12px;
+  --radio-foto: 8px;
+  --radio-etiqueta: 4px;
+  --sombra-tarjeta: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* ===== 2. BASE ===== */
 * {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
-  background: #f6f6f6;
-  color: #222;
+  font-family: var(--fuente);
+  background: var(--color-fondo);
+  color: var(--color-texto);
 }
 
 header {
-  background: #ffffff;
+  background: var(--color-blanco);
   padding: 16px;
-  border-bottom: 1px solid #e5e5e5;
+  border-bottom: 1px solid var(--color-borde);
 }
 
 header h1 {
@@ -20,7 +50,7 @@ header h1 {
   font-size: 20px;
 }
 
-/* ===== GRILLA RESPONSIVE =====
+/* ===== 3. GRILLA RESPONSIVE =====
    --columnas es una "perilla": cada tamaño de pantalla la gira a otro número.
    Celular primero (2), luego tablet (3) y PC/laptop (4).                    */
 #catalogo {
@@ -41,53 +71,51 @@ header h1 {
   #catalogo { --columnas: 4; gap: 20px; padding: 20px; }
 }
 
+/* ===== 4. TARJETA ===== */
 .tarjeta {
-  background: #ffffff;
-  border-radius: 12px;
+  background: var(--color-blanco);
+  border-radius: var(--radio-tarjeta);
   padding: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--sombra-tarjeta);
 }
 
-.tarjeta h2 {
+.tarjeta h2 {                           /* corta el nombre en 2 líneas con "…" */
   font-size: 15px;
   margin: 0 0 4px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
+
+.foto {
+  position: relative;                   /* la foto es el "tablero" donde se pega la etiqueta */
+  aspect-ratio: 1 / 1;
+  background: var(--color-foto);
+  border-radius: var(--radio-foto);
+  margin-bottom: 8px;
+}
+
+/* ===== 5. ETIQUETAS Y PRECIOS ===== */
+.etiqueta {
+  position: absolute; top: 8px; left: 8px;
+  padding: 2px 8px; border-radius: var(--radio-etiqueta);
+  font-size: 11px; font-weight: 700; color: var(--color-blanco);
+}
+.etiqueta--oferta { background: var(--color-primario); }
+.etiqueta--nuevo  { background: var(--color-texto); }
 
 .precio {
   margin: 0;
   font-weight: 700;
 }
+.precio-oferta { color: var(--color-primario); }
+.precio-antes  { color: var(--color-gris); font-weight: 400; font-size: 13px; }
 
-.foto {
-  aspect-ratio: 1 / 1;
-  background: #e9e9e9;
-  border-radius: 8px;
-  margin-bottom: 8px;
-}
-
+/* ===== 6. PIE ===== */
 footer {
   text-align: center;
   font-size: 12px;
-  color: #777;
+  color: var(--color-gris);
   padding: 16px;
-}
-
-.foto { position: relative; }          /* la foto es el "tablero" donde se pega la etiqueta */
-
-.etiqueta {
-  position: absolute; top: 8px; left: 8px;
-  padding: 2px 8px; border-radius: 4px;
-  font-size: 11px; font-weight: 700; color: #fff;
-}
-.etiqueta--oferta { background: #E50010; }
-.etiqueta--nuevo  { background: #111111; }
-
-.precio-oferta { color: #E50010; }
-.precio-antes  { color: #8A8A8A; font-weight: 400; font-size: 13px; }
-
-.tarjeta h2 {                           /* corta el nombre en 2 líneas con "…" */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }

@@ -1,0 +1,13 @@
+/* ===== TEMA DE SILELIZ.MAS =====
+   Solo la "paleta" de esta tienda (Figma: SapeaAlToque – Sistema de diseño).
+   Pisa los valores por defecto de estilos.css porque se carga después.
+   Más adelante estos valores vendrán de la pestaña Config de la hoja.  */
+:root {
+  --color-primario: #E50010;   /* rojo: ofertas y botones */
+  --color-texto: #111111;      /* negro */
+  --color-gris: #8A8A8A;
+  --color-fondo: #F5F3EF;      /* beige */
+  --color-borde: #E5E5E5;
+
+  --fuente: "Inter", system-ui, sans-serif;
+}
