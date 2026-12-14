@@ -25,6 +25,7 @@
   --radio-foto: 8px;
   --radio-etiqueta: 4px;
   --sombra-tarjeta: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --radio-chip: 999px;         /* chips y buscador redonditos, como pastillas */
 }
 
 /* ===== 2. BASE ===== */
@@ -112,7 +113,74 @@ header h1 {
 .precio-oferta { color: var(--color-primario); }
 .precio-antes  { color: var(--color-gris); font-weight: 400; font-size: 13px; }
 
-/* ===== 6. PIE ===== */
+/* ===== 6. FILTROS: BUSCADOR + CHIPS ===== */
+.filtros {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 12px 0;
+}
+
+.buscador {
+  width: 100%;
+  padding: 10px 16px;
+  font: inherit;                        /* usa Inter, no la letra del navegador */
+  font-size: 15px;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-chip);
+  background: var(--color-blanco);
+  color: var(--color-texto);
+}
+.buscador:focus {
+  outline: 2px solid var(--color-texto);
+  outline-offset: 1px;
+}
+
+.chips {                                /* fila que se desliza con el dedo */
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 12px 0 4px;
+  scrollbar-width: none;                /* esconde la barrita en celular */
+}
+
+.chip {
+  flex-shrink: 0;                       /* que no se aplasten, mejor que se deslicen */
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-chip);
+  background: var(--color-blanco);
+  color: var(--color-texto);
+  cursor: pointer;
+}
+.chip--activo {                         /* el chip prendido */
+  background: var(--color-texto);
+  border-color: var(--color-texto);
+  color: var(--color-blanco);
+  font-weight: 700;
+}
+
+.contador {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-gris);
+}
+
+.sin-resultados {
+  grid-column: 1 / -1;                  /* ocupa toda la fila de la grilla */
+  text-align: center;
+  color: var(--color-gris);
+  padding: 40px 16px;
+}
+
+@media (min-width: 640px) { .filtros { padding: 16px 16px 0; } }
+@media (min-width: 960px) {             /* en PC no hay dedo para deslizar: los chips bajan de fila */
+  .filtros { padding: 20px 20px 0; }
+  .chips   { flex-wrap: wrap; }
+}
+
+/* ===== 7. PIE ===== */
 footer {
   text-align: center;
   font-size: 12px;
