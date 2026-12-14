@@ -20,11 +20,25 @@ header h1 {
   font-size: 20px;
 }
 
+/* ===== GRILLA RESPONSIVE =====
+   --columnas es una "perilla": cada tamaño de pantalla la gira a otro número.
+   Celular primero (2), luego tablet (3) y PC/laptop (4).                    */
 #catalogo {
+  --columnas: 2;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(var(--columnas), 1fr);
   gap: 12px;
   padding: 12px;
+  max-width: 1200px;    /* en pantallas muy anchas no se estira de más */
+  margin: 0 auto;       /* y queda centrado */
+}
+
+@media (min-width: 640px) {   /* tablet */
+  #catalogo { --columnas: 3; gap: 16px; padding: 16px; }
+}
+
+@media (min-width: 960px) {   /* PC y laptop */
+  #catalogo { --columnas: 4; gap: 20px; padding: 20px; }
 }
 
 .tarjeta {
