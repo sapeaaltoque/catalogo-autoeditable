@@ -1,6 +1,10 @@
 const URL_API =
   "https://script.google.com/macros/s/AKfycby79s_xxL0QGs5UiMLm-jyk1sxvkCnhnXxY0fYnv4vW1S5jKHCI6-AU10g_dqAti1fq/exec";
 
+// WhatsApp de la tienda: 51 (Perú) + el número, sin espacios ni "+"
+const WHATSAPP = "51953137318";
+const TIENDA = "Sileliz.mas";
+
 // ===== 0. LA "MEMORIA" DEL CATÁLOGO =====
 // Aquí guardamos lo que llegó de la hoja y lo que la clienta eligió.
 // Cada vez que algo cambia, volvemos a "cocinar" la vitrina desde cero.
@@ -112,7 +116,7 @@ function mostrarProductos(lista) {
 
       // La tarjeta
       return `
-        <article class="tarjeta">
+        <article class="tarjeta" data-id="${p.id}">
           <div class="foto">${etiqueta}</div>
           <h2>${p.nombre}</h2>
           ${precioHTML}
@@ -121,10 +125,163 @@ function mostrarProductos(lista) {
     .join("");
 }
 
+// Precio que paga la clienta: el de oferta si hay, si no el normal.
+function precioFinal(p) {
+  const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
+  return hayOferta ? p.precio_oferta : p.precio;
+}
+
 // Le da un "número de turno" a cada producto: el más bajo pasa primero.
 function prioridad(p) {
   const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
   if (hayOferta) return 0;            // Ofertas
   if (p.destacado === true) return 1; // Nuevos
   return 2;                           // Todos los demás
+}
+
+// =====================================================================
+// ===== PASO 5: VENTANA DE DETALLE + PEDIDO POR WHATSAPP =====
+// Misma idea que la vitrina: guardamos lo que eligió la clienta en
+// "notitas" y cada vez que toca algo volvemos a dibujar la ventana.
+// =====================================================================
+let productoAbierto = null;   // el producto de la ventana
+let tallaElegida = null;
+let colorElegido = null;
+
+const ventana = document.getElementById("detalle");
+
+// 5.1 Un solo "portero" en la grilla: ¿tocaron una tarjeta? → abrir su detalle
+document.getElementById("catalogo").addEventListener("click", (evento) => {
+  const tarjeta = evento.target.closest(".tarjeta");
+  if (!tarjeta) return;
+  abrirDetalle(tarjeta.dataset.id);
+});
+
+function abrirDetalle(id) {
+  // find = como filter, pero se detiene en el PRIMERO que encuentra
+  productoAbierto = todosLosProductos.find((p) => p.id === id);
+
+  // Las tallas de zapatos llegan como número (35) y las de los chips como texto ("35").
+  // String() las vuelve texto a todas para que se puedan comparar con ===
+  productoAbierto.variantes = (productoAbierto.variantes || []).map((v) => ({
+    ...v,
+    talla: String(v.talla),
+    color: String(v.color),
+  }));
+  const variantes = productoAbierto.variantes;
+
+  // Si solo hay una talla (ej. "Única") o un color, lo elegimos de una vez
+  const tallas = sinRepetir(variantes.map((v) => v.talla));
+  const colores = sinRepetir(variantes.map((v) => v.color));
+  tallaElegida = tallas.length === 1 ? tallas[0] : null;
+  colorElegido = colores.length === 1 ? colores[0] : null;
+
+  dibujarDetalle();
+  ventana.showModal();
+}
+
+// 5.2 Cerrar: con la ✕, tocando el fondo oscuro, o con Esc (eso ya viene gratis)
+document.getElementById("detalle-cerrar").addEventListener("click", () => ventana.close());
+ventana.addEventListener("click", (evento) => {
+  if (evento.target === ventana) ventana.close();   // tocó el fondo, no la caja
+});
+
+// 5.3 Elegir talla o color (otro portero, ahora dentro de la ventana)
+document.getElementById("detalle-cuerpo").addEventListener("click", (evento) => {
+  const chip = evento.target.closest(".chip");
+  if (!chip || chip.disabled) return;
+  if (chip.dataset.talla) tallaElegida = chip.dataset.talla;
+  if (chip.dataset.color) colorElegido = chip.dataset.color;
+  dibujarDetalle();
+});
+
+// 5.4 Dibuja la ventana según lo que está elegido
+function dibujarDetalle() {
+  const p = productoAbierto;
+  const variantes = p.variantes || [];
+  const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
+
+  // ¿Cuántas quedan? suma el stock de las variantes que cumplen la condición
+  const stockDe = (condicion) =>
+    variantes.filter(condicion).reduce((suma, v) => suma + Number(v.stock || 0), 0);
+
+  // Chips de talla: se apaga la talla que no tiene stock en ningún color
+  const tallasHTML = sinRepetir(variantes.map((v) => v.talla))
+    .map((t) => {
+      const agotada = stockDe((v) => v.talla === t) === 0;
+      const activa = t === tallaElegida ? "chip--activo" : "";
+      return `<button class="chip ${activa}" data-talla="${t}" ${agotada ? "disabled" : ""}>${t}</button>`;
+    })
+    .join("");
+
+  // Chips de color: se apaga el color sin stock en la talla elegida
+  const coloresHTML = sinRepetir(variantes.map((v) => v.color))
+    .map((c) => {
+      const agotado = stockDe((v) => v.color === c && (!tallaElegida || v.talla === tallaElegida)) === 0;
+      const activo = c === colorElegido ? "chip--activo" : "";
+      return `<button class="chip ${activo}" data-color="${c}" ${agotado ? "disabled" : ""}>${c}</button>`;
+    })
+    .join("");
+
+  // La variante exacta (talla + color) para saber su stock
+  const elegida = variantes.find((v) => v.talla === tallaElegida && v.color === colorElegido);
+  let stockHTML = "";
+  if (elegida) {
+    const quedan = Number(elegida.stock || 0);
+    stockHTML = quedan === 0
+      ? `<p class="stock stock--pocas">Agotado en esta talla y color</p>`
+      : `<p class="stock ${quedan <= 3 ? "stock--pocas" : ""}">Quedan ${quedan}</p>`;
+  }
+
+  const precioHTML = hayOferta
+    ? `<p class="precio"><span class="precio-oferta">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
+    : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
+
+  document.getElementById("detalle-cuerpo").innerHTML = `
+    <div class="foto"></div>
+    <h2>${p.nombre}</h2>
+    ${precioHTML}
+    ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
+    ${variantes.length ? `
+      <p class="opcion-titulo">Talla</p>
+      <div class="opciones">${tallasHTML}</div>
+      <p class="opcion-titulo">Color</p>
+      <div class="opciones">${coloresHTML}</div>
+      ${stockHTML}` : `<p class="stock">Consulta tallas y colores por WhatsApp.</p>`}
+  `;
+
+  actualizarBotonWhatsApp(elegida, variantes.length > 0);
+}
+
+// 5.5 El botón verde: se prende solo cuando ya se puede pedir
+function actualizarBotonWhatsApp(elegida, tieneVariantes) {
+  const boton = document.getElementById("btn-whatsapp");
+  const p = productoAbierto;
+  const listo = !tieneVariantes || (elegida && Number(elegida.stock) > 0);
+
+  // ¿No queda ninguna unidad en ninguna talla? Entonces está agotado
+  const agotadoTodo = tieneVariantes && p.variantes.every((v) => Number(v.stock || 0) === 0);
+
+  if (!listo) {
+    boton.textContent = agotadoTodo ? "Agotado" : "Elige talla y color";
+    boton.classList.add("btn-whatsapp--apagado");
+    boton.removeAttribute("href");
+    return;
+  }
+
+  // El mensaje ya escrito. \n = salto de línea
+  let mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n• ${p.nombre}`;
+  if (tieneVariantes) mensaje += `\n• Talla: ${tallaElegida}\n• Color: ${colorElegido}`;
+  mensaje += `\n• Precio: S/ ${precioFinal(p).toFixed(2)}\n¿Está disponible?`;
+
+  // encodeURIComponent "empaqueta" el texto para que viaje dentro del link
+  // (los espacios, tildes y saltos de línea no pueden ir sueltos en una URL)
+  boton.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
+  boton.textContent = "Pedir por WhatsApp";
+  boton.classList.remove("btn-whatsapp--apagado");
+}
+
+// Costal sin repetidos, pero devuelto como lista normal
+function sinRepetir(lista) {
+  return [...new Set(lista)];
 }

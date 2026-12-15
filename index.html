@@ -31,6 +31,18 @@
     <main id="catalogo">
 
     </main>
+    <!-- Ventana de detalle: <dialog> es una "ventana que sube" que ya viene con el navegador.
+         Se abre con showModal() y se cierra con close() o la tecla Esc. -->
+    <dialog id="detalle" class="detalle">
+        <div class="detalle__caja">
+            <button id="detalle-cerrar" class="detalle__cerrar" aria-label="Cerrar">&times;</button>
+            <div id="detalle-cuerpo" class="detalle__cuerpo"></div>
+            <div class="detalle__pie">
+                <a id="btn-whatsapp" class="btn-whatsapp" target="_blank" rel="noopener">Pedir por WhatsApp</a>
+            </div>
+        </div>
+    </dialog>
+
     <footer>
         <p>&copy; 2026 Sileliz.mas. Todos los derechos reservados.</p>
     </footer>
