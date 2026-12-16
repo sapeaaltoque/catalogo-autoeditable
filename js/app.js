@@ -294,6 +294,10 @@ document.getElementById("detalle-cuerpo").addEventListener("click", (evento) => 
     tira.scrollBy({ left: tira.clientWidth * Number(flecha.dataset.mover), behavior: "smooth" });
     return;
   }
+  if (evento.target.closest("[data-medidas]")) {
+    abrirMedidas();
+    return;
+  }
   if (!chip || chip.disabled) return;
   if (chip.dataset.talla) tallaElegida = chip.dataset.talla;
   if (chip.dataset.color) colorElegido = chip.dataset.color;
@@ -349,7 +353,10 @@ function dibujarDetalle() {
       ${precioHTML}
       ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
       ${variantes.length ? `
-        <p class="opcion-titulo">Talla</p>
+        <div class="opcion-fila">
+          <p class="opcion-titulo">Talla</p>
+          ${medidasDe(p.categoria).length ? `<button class="link-medidas" type="button" data-medidas>📏 Ver tabla de medidas</button>` : ""}
+        </div>
         <div class="opciones">${tallasHTML}</div>
         <p class="opcion-titulo">Color</p>
         <div class="opciones">${coloresHTML}</div>
@@ -606,3 +613,53 @@ function avisar(texto) {
 }
 
 dibujarBotonCarrito();
+
+// =====================================================================
+// ===== TABLA DE MEDIDAS =====
+// Vive en la pestaña "Medidas" de la hoja, una fila por categoría y talla:
+//   categoria | talla | busto | cintura | cadera | largo   (en cm)
+// Las columnas después de "talla" son libres: la tabla se arma con las que haya.
+// categoria "Todas" = la tabla que se usa si esa categoría no tiene la suya.
+// Si la pestaña no existe, el botón simplemente no aparece.
+// =====================================================================
+let medidas = [];
+fetch(URL_API + "?hoja=medidas")
+  .then((r) => r.json())
+  // Solo filas que tengan "talla" (por si el Apps Script todavía es el viejo
+  // y nos devuelve productos en vez de medidas)
+  .then((lista) => { medidas = Array.isArray(lista) ? lista.filter((m) => "talla" in m && !("id" in m)) : []; })
+  .catch(() => {});
+
+function medidasDe(categoria) {
+  const propias = medidas.filter((m) => m.categoria === categoria);
+  return propias.length ? propias : medidas.filter((m) => m.categoria === "Todas");
+}
+
+const ventanaMedidas = document.getElementById("medidas");
+document.getElementById("medidas-cerrar").addEventListener("click", () => ventanaMedidas.close());
+ventanaMedidas.addEventListener("click", (evento) => {
+  if (evento.target === ventanaMedidas) ventanaMedidas.close();
+});
+
+function abrirMedidas() {
+  const filas = medidasDe(productoAbierto.categoria);
+  // Las columnas: todos los títulos menos categoria y talla
+  const columnas = Object.keys(filas[0]).filter((c) => c !== "categoria" && c !== "talla");
+  const titulo = (c) => c.charAt(0).toUpperCase() + c.slice(1).replace(/_/g, " ");
+
+  document.getElementById("medidas-cuerpo").innerHTML = `
+    <h2>Tabla de medidas</h2>
+    <p class="carrito__nota">${productoAbierto.categoria} · medidas en cm${tallaElegida ? " · tu talla está marcada" : ""}</p>
+    <div class="tabla-medidas__caja">
+      <table class="tabla-medidas">
+        <thead><tr><th>Talla</th>${columnas.map((c) => `<th>${titulo(c)}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${filas.map((f) => `
+            <tr class="${String(f.talla) === tallaElegida ? "tabla-medidas__elegida" : ""}">
+              <th>${f.talla}</th>${columnas.map((c) => `<td>${f[c]}</td>`).join("")}
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  ventanaMedidas.showModal();
+}

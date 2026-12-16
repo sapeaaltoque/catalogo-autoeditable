@@ -317,3 +317,36 @@
   border-bottom: 1px dashed var(--color-borde);
 }
 .boleta__total { font-size: 14px; border-bottom: none !important; }
+
+/* ----- Cambios sin guardar: borde y aviso naranja ----- */
+.item--sucio { box-shadow: 0 0 0 2px #f5a300; }
+.guardado--aviso { color: #b86e00; font-weight: 700; }
+
+/* ===== Costo y ventas ===== */
+.ganancia-hint { justify-content: flex-end; margin: 0; font-size: 12px; color: var(--color-gris); }
+.pestanas { grid-template-columns: repeat(3, 1fr); }
+.pestana { font-size: 13px; padding: 10px 4px; }
+#vista-ventas .chips { margin: 0 0 12px; }
+.balance {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 16px;
+  margin-bottom: 10px;
+  border-radius: var(--radio-tarjeta);
+  color: #fff;
+}
+.balance--gana   { background: #1a8a3a; }
+.balance--pierde { background: var(--color-primario); }
+.balance__titulo   { font-size: 13px; opacity: 0.9; }
+.balance__numero   { font-size: 30px; font-weight: 700; }
+.balance__comparar { font-size: 12px; opacity: 0.9; }
+.tablero__extra { font-size: 11px; color: var(--color-gris); }
+.aviso-costo { margin: 0 0 12px; padding: 10px 12px; font-size: 13px; border-radius: var(--radio-foto); background: #fff4dc; color: #7a4f00; }
+.boleta__cabecera { font-size: 12px; color: var(--color-gris); }
+
+/* ===== Separados ===== */
+.separado-campos { margin: 0; padding: 10px; border-radius: var(--radio-foto); background: #f2ecff; }
+.separado-campos[hidden] { display: none; }
+.pedido--separado .pedido__estado { background: #6b4fd8; color: #fff; }
+.pedido__saldo { color: #6b4fd8; font-weight: 700; }
+.pedido--vencido { box-shadow: 0 0 0 2px var(--color-primario); }
+.pedido--vencido .pedido__saldo { color: var(--color-primario); }

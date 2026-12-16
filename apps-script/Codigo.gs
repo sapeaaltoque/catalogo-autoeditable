@@ -7,6 +7,11 @@
 function doGet(e) {
   const libro = SpreadsheetApp.getActiveSpreadsheet();
 
+  // ...?hoja=medidas → la tabla de medidas (pestaña "Medidas"). Si no existe, lista vacía
+  if (e && e.parameter && e.parameter.hoja === "medidas") {
+    return responder(leerPestana(libro, "Medidas"));
+  }
+
   // 1. Leemos las dos pestañas con la MISMA receta (la función de abajo)
   const productos = leerPestana(libro, "Productos");
   const variantes = leerPestana(libro, "Variantes");
@@ -14,6 +19,8 @@ function doGet(e) {
   // 2. A cada producto le "pegamos" sus variantes.
   //    filter = colador: de las variantes, solo pasan las que tienen su id.
   productos.forEach((producto) => {
+    // El COSTO es secreto de la tienda: lo sacamos antes de mandarlo a la web pública
+    delete producto.costo;
     producto.variantes = variantes.filter((v) => v.producto_id === producto.id);
   });
 
@@ -73,6 +80,8 @@ function doPost(e) {
         return responder({ ok: true, id: crearProducto(sobre) });
       case "firmarSubida":
         return responder(firmarSubida(sobre.id));
+      case "listarCostos":
+        return responder({ ok: true, costos: listarCostos() });
       case "listarPedidos":
         hojaPedidos();                       // la crea si todavía no existe
         return responder({ ok: true, pedidos: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Pedidos") });
@@ -126,7 +135,7 @@ function guardarProducto(sobre) {
 
   // Lista blanca: el panel SOLO puede tocar estas columnas
   const PERMITIDOS = ["nombre", "categoria", "descripcion", "precio", "precio_oferta",
-                      "visible", "destacado", "foto_url", "fotos"];
+                      "visible", "destacado", "foto_url", "fotos", "costo"];
   PERMITIDOS.forEach((campo) => {
     if (sobre.producto && campo in sobre.producto) {
       hojaP.getRange(fila, columna(hojaP, campo)).setValue(sobre.producto[campo]);
@@ -186,8 +195,10 @@ function crearProducto(sobre) {
 
   // ----- 2. Fila nueva en Productos -----
   const hojaP = libro.getSheetByName("Productos");
+  columna(hojaP, "costo");                       // la crea si todavía no existe
   const ultima = hojaP.getLastRow();
   agregarFila(hojaP, {
+    costo: p.costo === "" || p.costo === undefined ? "" : Number(p.costo),
     id: id, nombre: p.nombre, categoria: p.categoria, precio: Number(p.precio),
     precio_oferta: "", foto_url: p.foto_url || "", descripcion: p.descripcion || "",
     visible: p.visible === true, destacado: p.destacado === true,
@@ -241,7 +252,11 @@ function firmarSubida(nombreFoto) {
 // Un pedido puede traer VARIAS prendas (carrito). En la hoja va UNA FILA POR PRENDA
 // y todas comparten el mismo pedido_id (como los renglones de una boleta).
 const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla", "color",
-  "cantidad", "precio", "estado", "cliente", "celular", "notas", "stock_descontado"];
+  "cantidad", "precio", "costo", "estado", "fecha_pago", "cliente", "celular", "notas", "stock_descontado",
+  "adelanto", "fecha_limite", "fecha_cancelado"];
+
+// Estados en los que la prenda YA NO está disponible para otra clienta
+const ESTADOS_SIN_STOCK = ["Separado", "Pagado", "Entregado"];
 
 // Si la pestaña Pedidos no existe, la crea con sus títulos.
 // Si ya existía (de antes del carrito), le agrega las columnas que falten.
@@ -293,6 +308,7 @@ function registrarPedido(p) {
       color: String(item.color || "").slice(0, 30),
       cantidad: Math.min(Math.max(parseInt(item.cantidad, 10) || 1, 1), 10),
       precio: precio,
+      costo: producto.costo === undefined ? "" : producto.costo,   // la hoja Pedidos es privada
       estado: "Nuevo",
       stock_descontado: false,
     });
@@ -300,13 +316,14 @@ function registrarPedido(p) {
 }
 
 // Con clave: la dueña cambia estado, cliente, celular o notas del pedido COMPLETO
-// (todas sus filas). El stock: "Pagado" saca las prendas, "Cancelado" las devuelve.
+// (todas sus filas). El stock: "Separado", "Pagado" o "Entregado" sacan las prendas
+// (solo una vez); "Cancelado" las devuelve.
 function actualizarPedido(sobre) {
   const hoja = hojaPedidos();
   const filas = filasDe(hoja, "pedido_id", sobre.pedido_id);
   if (filas.length === 0) throw new Error("No existe el pedido " + sobre.pedido_id);
 
-  const PERMITIDOS = ["estado", "cliente", "celular", "notas"];
+  const PERMITIDOS = ["estado", "cliente", "celular", "notas", "adelanto", "fecha_limite"];
   filas.forEach((fila) => {
     PERMITIDOS.forEach((campo) => {
       if (campo in sobre.cambios) {
@@ -316,8 +333,25 @@ function actualizarPedido(sobre) {
 
     const celdaDescontado = hoja.getRange(fila, columna(hoja, "stock_descontado"));
     const yaDescontado = celdaDescontado.getValue() === true;
-    if (sobre.cambios.estado === "Pagado" && !yaDescontado) {
+    // Al pagarse: anotamos la fecha de pago (para el reporte de ventas) y el costo
+    // de ese momento (si después cambia el costo, las ventas viejas no se mueven)
+    if (sobre.cambios.estado === "Pagado" || sobre.cambios.estado === "Entregado") {
+      const celdaFecha = hoja.getRange(fila, columna(hoja, "fecha_pago"));
+      if (!celdaFecha.getValue()) celdaFecha.setValue(new Date());
+      const celdaCosto = hoja.getRange(fila, columna(hoja, "costo"));
+      if (celdaCosto.getValue() === "") {
+        const id = hoja.getRange(fila, columna(hoja, "producto_id")).getValue();
+        const costo = listarCostos()[id];
+        if (costo !== undefined && costo !== "") celdaCosto.setValue(costo);
+      }
+    }
+    // Separar también saca la prenda del stock: queda guardada para esa clienta
+    if (ESTADOS_SIN_STOCK.indexOf(sobre.cambios.estado) > -1 && !yaDescontado) {
       if (moverStock(hoja, fila, -1)) celdaDescontado.setValue(true);
+    }
+    // Cuándo se canceló: el panel lo esconde de "Todos" desde el día siguiente
+    if (sobre.cambios.estado === "Cancelado") {
+      hoja.getRange(fila, columna(hoja, "fecha_cancelado")).setValue(new Date());
     }
     if (sobre.cambios.estado === "Cancelado" && yaDescontado) {
       if (moverStock(hoja, fila, +1)) celdaDescontado.setValue(false);
@@ -340,6 +374,15 @@ function moverStock(hoja, fila, signo) {
   const celdaStock = hojaV.getRange(i + 1, t.indexOf("stock") + 1);
   celdaStock.setValue(Math.max(0, Number(celdaStock.getValue()) + signo * cantidad));
   return true;
+}
+
+// Con clave: { BL01: 25, ZA01: 30, ... } para el panel
+function listarCostos() {
+  const costos = {};
+  leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos").forEach((p) => {
+    costos[p.id] = p.costo === undefined ? "" : p.costo;
+  });
+  return costos;
 }
 
 function sinTildes(texto) {

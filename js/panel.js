@@ -45,6 +45,7 @@ document.getElementById("form-clave").addEventListener("submit", async (evento) 
 });
 
 document.getElementById("salir").addEventListener("click", () => {
+  if (!puedoSeguir()) return;
   localStorage.removeItem(BOLSILLO);
   location.reload();
 });
@@ -69,6 +70,9 @@ async function abrirPanel() {
   document.getElementById("panel").hidden = false;
   const r = await fetch(URL_API);
   productos = await r.json();
+  // El costo NO viene en la lista pública: lo pedimos aparte, con la clave
+  const c = await enviar({ accion: "listarCostos" });
+  if (c.ok) productos.forEach((p) => { p.costo = c.costos[p.id] ?? ""; });
   dibujarLista();
   cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
 
@@ -79,7 +83,13 @@ async function abrirPanel() {
 }
 
 // Al buscar, volvemos a la página 1 (si no, podrías quedar en una página vacía)
-document.getElementById("buscador-panel").addEventListener("input", () => {
+let buscadoAntes = "";
+document.getElementById("buscador-panel").addEventListener("input", (evento) => {
+  if (!puedoSeguir()) {                    // dijo "no": devolvemos lo que había escrito
+    evento.target.value = buscadoAntes;
+    return;
+  }
+  buscadoAntes = evento.target.value;
   pagina = 1;
   dibujarLista();
 });
@@ -87,7 +97,7 @@ document.getElementById("buscador-panel").addEventListener("input", () => {
 // Botones Anterior / Siguiente: un solo "portero" para los dos
 document.getElementById("paginas").addEventListener("click", (evento) => {
   const boton = evento.target.closest("[data-ir]");
-  if (!boton || boton.disabled) return;
+  if (!boton || boton.disabled || !puedoSeguir()) return;
   pagina += Number(boton.dataset.ir);      // -1 = Anterior, +1 = Siguiente
   dibujarLista();
   document.getElementById("buscador-panel").scrollIntoView({ behavior: "smooth" });
@@ -105,6 +115,7 @@ const ATAJOS = {
   sinStock:  { texto: "Sin stock",       icono: "🚫", cumple: (p) => p.visible && stockDe(p) === 0 },
   pocoStock: { texto: "Poco stock (≤2)", icono: "⚠️", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
   sinFoto:   { texto: "Sin foto",        icono: "📷", cumple: (p) => p.visible && !p.foto_url },
+  sinCosto:  { texto: "Sin costo",       icono: "💲", cumple: (p) => p.visible && (p.costo === "" || p.costo === undefined) },
   enOferta:  { texto: "En oferta",       icono: "🏷️", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio },
   ocultos:   { texto: "Ocultos",         icono: "🙈", cumple: (p) => !p.visible },
 };
@@ -126,7 +137,7 @@ function dibujarTablero() {
 // Tocar un atajo lo prende; tocarlo otra vez lo apaga
 document.getElementById("tablero").addEventListener("click", (evento) => {
   const boton = evento.target.closest("[data-atajo]");
-  if (!boton) return;
+  if (!boton || !puedoSeguir()) return;
   filtroRapido = filtroRapido === boton.dataset.atajo ? "" : boton.dataset.atajo;
   pagina = 1;
   dibujarLista();
@@ -194,6 +205,10 @@ function itemHTML(p) {
           <label class="campo">Precio oferta (vacío = sin oferta)
             <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}">
           </label>
+          <label class="campo">Costo (S/) 🔒 solo tú lo ves
+            <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${p.costo ?? ""}">
+          </label>
+          <p class="campo ganancia-hint">${gananciaTexto(p)}</p>
           <label class="campo campo--ancho">Descripción
             <input name="descripcion" type="text" value="${esc(p.descripcion)}">
           </label>
@@ -258,6 +273,7 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
   if (!boton) return;
   const form = boton.closest("form");
   const accion = boton.dataset.accion;
+  if (accion !== "compartir") marcarSucio(boton);   // + fila, ✕ fila y ✕ foto también son cambios
 
   if (accion === "agregar-fila") {
     // La nueva fila copia el color de la última (casi siempre es el mismo)
@@ -304,6 +320,7 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     precio_oferta: oferta === "" ? "" : Number(oferta),
     visible: f.visible.checked,
     destacado: f.destacado.checked,
+    costo: f.costo.value === "" ? "" : Number(f.costo.value),
   };
   // Las filas de tallas → lista de variantes (las que no tienen talla se ignoran)
   const variantes = [...form.querySelectorAll(".variante")]
@@ -401,6 +418,7 @@ formAgregar.addEventListener("submit", async (evento) => {
     descripcion: f.descripcion.value.trim(),
     visible: f.visible.checked,
     destacado: f.destacado.checked,
+    costo: f.costo.value === "" ? "" : Number(f.costo.value),
   };
   const variantes = tallas.map((talla) => ({
     talla,
@@ -539,7 +557,9 @@ document.querySelector(".pestanas").addEventListener("click", (evento) => {
   document.querySelectorAll(".pestana").forEach((b) => b.classList.toggle("pestana--activa", b === boton));
   document.getElementById("vista-productos").hidden = vista !== "productos";
   document.getElementById("vista-pedidos").hidden = vista !== "pedidos";
+  document.getElementById("vista-ventas").hidden = vista !== "ventas";
   if (vista === "pedidos") cargarPedidos();     // siempre traemos lo último
+  if (vista === "ventas") cargarPedidos().then(dibujarVentas);
 });
 
 // =====================================================================
@@ -548,8 +568,49 @@ document.querySelector(".pestanas").addEventListener("click", (evento) => {
 // el script anota una fila en la pestaña "Pedidos" con estado "Nuevo".
 // Aquí la dueña lo sigue: Nuevo → Pagado → Entregado (o Cancelado).
 // =====================================================================
-const ESTADOS = ["Nuevo", "Pagado", "Entregado", "Cancelado"];
+const ESTADOS = ["Nuevo", "Separado", "Pagado", "Entregado", "Cancelado"];
+
+// ===== SEPARADOS: ayudantes de fechas =====
+// "2026-12-23" (lo que da <input type="date">) → fecha LOCAL de Lima.
+// Ojo: new Date("2026-12-23") la toma como hora de Londres y en Lima sale el 22.
+// ¿Es un cancelado de antes de hoy? (los viejos sin fecha_cancelado usan la fecha del pedido)
+function canceladoDeOtroDia(p) {
+  if (p.estado !== "Cancelado") return false;
+  const cuando = new Date(p.fecha_cancelado || p.fecha);
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  return cuando < hoy;
+}
+
+function aFecha(valor) {
+  if (!valor) return null;
+  const m = String(valor).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(valor);
+}
+// fecha → "2026-12-23" (para el value del <input type="date">)
+function aTextoFecha(fecha) {
+  const dos = (n) => String(n).padStart(2, "0");
+  return `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`;
+}
+// ¿Cuántos días faltan? (negativo = ya venció)
+function diasHasta(fecha) {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  return Math.round((fecha - hoy) / 864e5);
+}
+// Lo que falta pagar y cómo va el plazo de un separado
+function infoSeparado(p) {
+  const adelanto = Number(p.adelanto) || 0;
+  const saldo = Math.max(0, p.total - adelanto);
+  const limite = aFecha(p.fecha_limite);
+  const dias = limite ? diasHasta(limite) : null;
+  const cuando = limite ? limite.toLocaleDateString("es-PE", { weekday: "short", day: "numeric", month: "short" }) : "";
+  const plazo = dias === null ? "sin fecha límite"
+    : dias < 0 ? `⏰ venció hace ${-dias} día${dias === -1 ? "" : "s"}`
+    : dias === 0 ? "⏰ vence HOY"
+    : `vence ${cuando} (${dias} día${dias === 1 ? "" : "s"})`;
+  return { adelanto, saldo, limite, dias, cuando, plazo, vencido: dias !== null && dias < 0 };
+}
 let pedidos = [];
+let filasPedidos = [];
 let estadoElegido = "Todos";
 
 // esc = "ponerle guantes" al texto: los pedidos vienen de internet,
@@ -567,9 +628,11 @@ async function cargarPedidos() {
   }
   // En la hoja hay UNA FILA POR PRENDA. Aquí juntamos las filas que tienen
   // el mismo pedido_id en una sola "boleta" con sus líneas.
+  filasPedidos = r.pedidos;                    // las filas sueltas: las usa el reporte de Ventas
   const boletas = {};
   r.pedidos.forEach((fila) => {
-    const b = boletas[fila.pedido_id] ||= { ...fila, lineas: [], total: 0 };
+    // (adelanto y fecha_limite van iguales en todas las filas: tomamos los de la primera)
+  const b = boletas[fila.pedido_id] ||= { ...fila, lineas: [], total: 0 };
     const cantidad = Number(fila.cantidad) || 1;
     b.lineas.push({ ...fila, cantidad });
     b.total += Number(fila.precio || 0) * cantidad;
@@ -582,6 +645,7 @@ async function cargarPedidos() {
 function dibujarPedidos() {
   // 1. El globito rojo de la pestaña: cuántos "Nuevo" hay
   const nuevos = pedidos.filter((p) => p.estado === "Nuevo").length;
+  const ocultos = pedidos.filter(canceladoDeOtroDia).length;
   const globo = document.getElementById("pedidos-nuevos");
   globo.hidden = nuevos === 0;
   globo.textContent = nuevos;
@@ -595,26 +659,34 @@ function dibujarPedidos() {
   const vendido = pedidos
     .filter((p) => (p.estado === "Pagado" || p.estado === "Entregado") && delMes(p))
     .reduce((suma, p) => suma + p.total, 0);
+  // Separados: cuánto falta cobrar y cuántos ya vencieron
+  const separados = pedidos.filter((p) => p.estado === "Separado").map(infoSeparado);
+  const porCobrar = separados.reduce((s, x) => s + x.saldo, 0);
+  const vencidos = separados.filter((x) => x.vencido).length;
   document.getElementById("resumen-pedidos").innerHTML = [
-    ["🆕", nuevos, "Nuevos por atender"],
-    ["📦", pedidos.filter((p) => p.estado === "Pagado").length, "Pagados por entregar"],
-    ["💰", `S/ ${vendido.toFixed(2)}`, "Vendido este mes"],
-  ].map(([icono, numero, texto]) => `
+    ["🆕", nuevos, "Nuevos por atender", ""],
+    ["🧷", separados.length, "Separados", `S/ ${porCobrar.toFixed(2)} por cobrar${vencidos ? ` · ⏰ ${vencidos} vencido${vencidos === 1 ? "" : "s"}` : ""}`],
+    ["📦", pedidos.filter((p) => p.estado === "Pagado").length, "Pagados por entregar", ""],
+    ["💰", `S/ ${vendido.toFixed(2)}`, "Vendido este mes", ""],
+  ].map(([icono, numero, texto, extra]) => `
     <div class="tablero__item tablero__item--fijo">
       <span class="tablero__numero">${icono} ${numero}</span>
       <span class="tablero__texto">${texto}</span>
+      ${extra ? `<span class="tablero__extra">${extra}</span>` : ""}
     </div>`).join("");
 
   // 3. Chips de estado con su contador
   document.getElementById("estados").innerHTML = ["Todos", ...ESTADOS].map((e) => {
-    const cuantos = e === "Todos" ? pedidos.length : pedidos.filter((p) => p.estado === e).length;
+    const cuantos = e === "Todos" ? pedidos.length - ocultos : pedidos.filter((p) => p.estado === e).length;
     return `<button class="chip ${e === estadoElegido ? "chip--activo" : ""}" type="button" data-estado="${e}">${e} (${cuantos})</button>`;
   }).join("");
 
   // 4. La lista: dos coladores (estado y buscador) y la fotocopiadora
   const buscado = limpiar(document.getElementById("buscador-pedidos").value.trim());
   const lista = pedidos
-    .filter((p) => estadoElegido === "Todos" || p.estado === estadoElegido)
+    // En "Todos", un cancelado se ve solo el día que se canceló; al día siguiente
+    // se va de la lista (sigue en la hoja y en el chip "Cancelado", como historial)
+    .filter((p) => estadoElegido === "Todos" ? !canceladoDeOtroDia(p) : p.estado === estadoElegido)
     .filter((p) => limpiar(`${p.pedido_id} ${p.lineas.map((l) => l.producto).join(" ")} ${p.cliente} ${p.celular}`).includes(buscado));
 
   document.getElementById("estado-pedidos").textContent = pedidos.length
@@ -627,7 +699,18 @@ function pedidoHTML(p) {
   const fecha = new Date(p.fecha).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   // Link para escribirle a la clienta (si tiene celular de 9 dígitos, le ponemos el +51)
   const numero = String(p.celular || "").replace(/\D/g, "");
-  const wa = numero ? `https://wa.me/${numero.length === 9 ? "51" + numero : numero}?text=${encodeURIComponent(`Hola, te escribo de Sileliz.mas por tu pedido ${p.pedido_id}.`)}` : "";
+  const sep = infoSeparado(p);
+  const esSeparado = p.estado === "Separado";
+  // Si está separado, el mensaje ya trae el recordatorio del saldo
+  const textoWa = esSeparado
+    ? `Hola${p.cliente ? " " + p.cliente : ""} 👋 Te escribimos de Sileliz.mas. Tu separado ${p.pedido_id} te espera` +
+      `${sep.limite ? " hasta el " + sep.cuando : ""}. Adelanto: S/ ${sep.adelanto.toFixed(2)} · Saldo por pagar: S/ ${sep.saldo.toFixed(2)}.`
+    : `Hola, te escribo de Sileliz.mas por tu pedido ${p.pedido_id}.`;
+  const wa = numero ? `https://wa.me/${numero.length === 9 ? "51" + numero : numero}?text=${encodeURIComponent(textoWa)}` : "";
+  // Valores por defecto al separar: la MITAD del total y 7 días de plazo
+  const enUnaSemana = new Date(); enUnaSemana.setDate(enUnaSemana.getDate() + 7);
+  const adelantoInicial = p.adelanto !== "" && p.adelanto !== undefined ? p.adelanto : (p.total / 2).toFixed(2);
+  const limiteInicial = sep.limite ? aTextoFecha(sep.limite) : aTextoFecha(enUnaSemana);
   // Título: si es 1 prenda, su nombre; si son varias, "3 prendas"
   const prendas = p.lineas.reduce((s, l) => s + l.cantidad, 0);
   const l0 = p.lineas[0];
@@ -640,18 +723,22 @@ function pedidoHTML(p) {
         <b>S/ ${(Number(l.precio || 0) * l.cantidad).toFixed(2)}</b></li>`).join("");
 
   return `
-    <details class="item pedido pedido--${limpiar(p.estado)}">
+    <details class="item pedido pedido--${limpiar(p.estado)} ${esSeparado && sep.vencido ? "pedido--vencido" : ""}">
       <summary>
         <span class="pedido__estado">${esc(p.estado)}</span>
         <span class="item__texto">
           <p class="item__nombre">${titulo}</p>
           <p class="item__datos">${esc(p.pedido_id)} · ${fecha} · S/ ${p.total.toFixed(2)}${p.cliente ? " · " + esc(p.cliente) : ""}</p>
+          ${esSeparado ? `<p class="item__datos pedido__saldo">Debe S/ ${sep.saldo.toFixed(2)} · ${sep.plazo}</p>` : ""}
         </span>
       </summary>
 
       <form class="editar" data-pedido="${esc(p.pedido_id)}">
         <ul class="boleta">${boleta}
           <li class="boleta__total"><span>Total</span><b>S/ ${p.total.toFixed(2)}</b></li>
+          ${esSeparado ? `
+          <li><span>Adelanto</span><b>− S/ ${sep.adelanto.toFixed(2)}</b></li>
+          <li class="boleta__total"><span>Saldo por pagar</span><b>S/ ${sep.saldo.toFixed(2)}</b></li>` : ""}
         </ul>
         <div class="campos">
           <label class="campo">Estado
@@ -659,6 +746,15 @@ function pedidoHTML(p) {
               ${ESTADOS.map((e) => `<option ${e === p.estado ? "selected" : ""}>${e}</option>`).join("")}
             </select>
           </label>
+          <!-- Solo se ve cuando el estado es "Separado" -->
+          <div class="campos campo--ancho separado-campos" ${p.estado === "Separado" ? "" : "hidden"}>
+            <label class="campo">Adelanto (S/)
+              <input name="adelanto" type="number" min="0" step="0.01" inputmode="decimal" value="${adelantoInicial}">
+            </label>
+            <label class="campo">Paga hasta
+              <input name="fecha_limite" type="date" value="${limiteInicial}">
+            </label>
+          </div>
           <label class="campo">Celular
             <input name="celular" type="tel" inputmode="tel" value="${esc(p.celular)}" placeholder="9 dígitos">
           </label>
@@ -669,10 +765,10 @@ function pedidoHTML(p) {
             <input name="notas" type="text" value="${esc(p.notas)}" placeholder="Ej: recoge el sábado, pagó por Yape">
           </label>
         </div>
-        <p class="pedido__ayuda">Al marcar <b>Pagado</b> se descuentan del stock las prendas de este pedido. Si luego lo <b>Cancelas</b>, se devuelve.</p>
+        <p class="pedido__ayuda">Al marcar <b>Separado</b> o <b>Pagado</b> las prendas salen del stock (ya no se ofrecen a otra clienta). Si lo <b>Cancelas</b>, vuelven. Al separar se propone la mitad del total y 7 días de plazo.</p>
         <div class="botones">
           <button class="btn-principal" type="submit">Guardar</button>
-          ${wa ? `<a class="btn-secundario" href="${wa}" target="_blank" rel="noopener">💬 Escribirle</a>` : ""}
+          ${wa ? `<a class="btn-secundario" href="${wa}" target="_blank" rel="noopener">💬 ${esSeparado ? "Recordarle" : "Escribirle"}</a>` : ""}
         </div>
         <p class="guardado"></p>
       </form>
@@ -681,12 +777,14 @@ function pedidoHTML(p) {
 
 document.getElementById("estados").addEventListener("click", (evento) => {
   const chip = evento.target.closest("[data-estado]");
-  if (!chip) return;
+  if (!chip || !puedoSeguir()) return;
   estadoElegido = chip.dataset.estado;
   dibujarPedidos();
 });
 document.getElementById("buscador-pedidos").addEventListener("input", dibujarPedidos);
-document.getElementById("recargar-pedidos").addEventListener("click", cargarPedidos);
+document.getElementById("recargar-pedidos").addEventListener("click", () => {
+  if (puedoSeguir()) cargarPedidos();
+});
 
 // Guardar un pedido: mandamos solo lo que se puede cambiar
 document.getElementById("lista-pedidos").addEventListener("submit", async (evento) => {
@@ -701,6 +799,16 @@ document.getElementById("lista-pedidos").addEventListener("submit", async (event
     celular: f.celular.value.trim(),
     notas: f.notas.value.trim(),
   };
+  if (cambios.estado === "Separado") {
+    cambios.adelanto = Number(f.adelanto.value || 0);
+    cambios.fecha_limite = f.fecha_limite.value;          // "2026-12-23"
+    const total = pedidos.find((p) => p.pedido_id === form.dataset.pedido).total;
+    if (cambios.adelanto > total) {
+      mensaje.className = "guardado guardado--error";
+      mensaje.textContent = "El adelanto no puede ser mayor que el total.";
+      return;
+    }
+  }
 
   boton.disabled = true;
   mensaje.className = "guardado";
@@ -721,8 +829,215 @@ document.getElementById("lista-pedidos").addEventListener("submit", async (event
     nuevo.querySelector(".guardado").className = "guardado guardado--ok";
     nuevo.querySelector(".guardado").textContent = "✓ Pedido guardado.";
   }
-  // Si pasó a Pagado o Cancelado cambió el stock: refrescamos los productos por detrás
-  if (cambios.estado === "Pagado" || cambios.estado === "Cancelado") {
-    fetch(URL_API).then((x) => x.json()).then((lista) => { productos = lista; dibujarLista(); });
+  // Si cambió el stock: refrescamos los productos por detrás (conservando su costo)
+  if (cambios.estado !== "Nuevo") {
+    fetch(URL_API).then((x) => x.json()).then((lista) => {
+      lista.forEach((n) => { n.costo = (productos.find((v) => v.id === n.id) || {}).costo ?? ""; });
+      productos = lista;
+      dibujarLista();
+    });
   }
+});
+
+// Al cambiar el estado a "Separado" aparecen los campos de adelanto y fecha
+document.getElementById("lista-pedidos").addEventListener("change", (evento) => {
+  if (evento.target.name !== "estado") return;
+  const form = evento.target.closest("form");
+  form.querySelector(".separado-campos").hidden = evento.target.value !== "Separado";
+});
+
+// =====================================================================
+// ===== CAMBIOS SIN GUARDAR =====
+// Manzanita: es como escribir en una hoja y no grabar el archivo de Word.
+// Apenas la dueña toca algo, le ponemos un "post-it" al formulario
+// (data-sucio). Si quiere irse a otra página, filtrar o cerrar el panel
+// con un post-it pegado, le preguntamos antes. Al Guardar, el formulario
+// se vuelve a dibujar limpio y el post-it desaparece solo.
+// =====================================================================
+function marcarSucio(elemento) {
+  const form = elemento.closest("form.editar");
+  if (!form || form.dataset.sucio) return;           // ya estaba marcado
+  form.dataset.sucio = "1";
+  form.closest(".item").classList.add("item--sucio");
+  const mensaje = form.querySelector(".guardado");
+  mensaje.className = "guardado guardado--aviso";
+  mensaje.textContent = "● Tienes cambios sin guardar";
+}
+
+// Cualquier cosa que escriba (input) o elija (change) dentro de las listas
+["input", "change"].forEach((tipo) => {
+  document.getElementById("lista").addEventListener(tipo, (e) => marcarSucio(e.target));
+  document.getElementById("lista-pedidos").addEventListener(tipo, (e) => marcarSucio(e.target));
+});
+
+function haySinGuardar() {
+  return document.querySelector("#lista form[data-sucio], #lista-pedidos form[data-sucio]") !== null;
+}
+
+// true = puede seguir (no hay nada pendiente, o aceptó perder los cambios)
+function puedoSeguir() {
+  return !haySinGuardar() || confirm("Tienes cambios sin guardar. ¿Seguir sin guardarlos?");
+}
+
+// Si cierra la pestaña o la app con cambios pendientes, el navegador pregunta
+window.addEventListener("beforeunload", (evento) => {
+  if (haySinGuardar()) evento.preventDefault();
+});
+
+// "Ganas S/ 24.00 por prenda (49%)" debajo del costo
+function gananciaTexto(p) {
+  if (p.costo === "" || p.costo === undefined) return "Pon el costo para ver tu ganancia";
+  const venta = p.precio_oferta !== "" && p.precio_oferta < p.precio ? p.precio_oferta : p.precio;
+  const gana = venta - Number(p.costo);
+  return `${gana >= 0 ? "Ganas" : "Pierdes"} S/ ${Math.abs(gana).toFixed(2)} por prenda (${Math.round((gana / venta) * 100)}%)`;
+}
+
+// =====================================================================
+// ===== VENTAS: cuánto se vendió y cuánto se ganó =====
+// Receta:
+//  1. Ingredientes: las filas de Pedidos en estado Pagado o Entregado
+//     (una fila = una prenda × cantidad). Su fecha es la del PAGO.
+//  2. Un "periodo" es un rango de fechas [desde, hasta): hoy, esta semana, este mes.
+//  3. Colador (filter) por periodo → sumar (reduce) venta, costo y ganancia.
+//  4. Lo mismo con el periodo anterior, para comparar (↑ o ↓).
+// Ganancia = lo que pagaron − lo que te costó (sin gastos como pasajes o alquiler).
+// =====================================================================
+let periodoElegido = "semana";
+
+function rangoDe(periodo, atras = 0) {
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  if (periodo === "hoy") {
+    const desde = new Date(hoy); desde.setDate(desde.getDate() - atras);
+    const hasta = new Date(desde); hasta.setDate(hasta.getDate() + 1);
+    return [desde, hasta];
+  }
+  if (periodo === "semana") {                       // de lunes a domingo
+    const desde = new Date(hoy);
+    desde.setDate(desde.getDate() - ((desde.getDay() + 6) % 7) - 7 * atras);
+    const hasta = new Date(desde); hasta.setDate(hasta.getDate() + 7);
+    return [desde, hasta];
+  }
+  const desde = new Date(hoy.getFullYear(), hoy.getMonth() - atras, 1);    // mes
+  return [desde, new Date(desde.getFullYear(), desde.getMonth() + 1, 1)];
+}
+
+const PERIODOS = {
+  hoy:    { texto: "Hoy",         antes: "ayer" },
+  semana: { texto: "Esta semana", antes: "la semana pasada" },
+  mes:    { texto: "Este mes",    antes: "el mes pasado" },
+};
+
+// Las ventas: una ficha por fila pagada, con sus números ya calculados
+function ventasDe([desde, hasta]) {
+  return filasPedidos
+    .filter((f) => f.estado === "Pagado" || f.estado === "Entregado")
+    .map((f) => {
+      const cantidad = Number(f.cantidad) || 1;
+      // Costo: el que quedó anotado en el pedido; si no hay, el de hoy del producto
+      const producto = productos.find((p) => p.id === f.producto_id);
+      const costoUnidad = f.costo !== "" && f.costo !== undefined ? f.costo : producto ? producto.costo : "";
+      const tieneCosto = costoUnidad !== "" && costoUnidad !== undefined;
+      const venta = Number(f.precio || 0) * cantidad;
+      const costo = tieneCosto ? Number(costoUnidad) * cantidad : 0;
+      return { ...f, cantidad, venta, costo, tieneCosto, cuando: new Date(f.fecha_pago || f.fecha) };
+    })
+    .filter((v) => v.cuando >= desde && v.cuando < hasta);
+}
+
+function sumar(ventas) {
+  const total = (campo) => ventas.reduce((s, v) => s + v[campo], 0);
+  const venta = total("venta");
+  const costo = total("costo");
+  return {
+    venta, costo,
+    ganancia: venta - costo,
+    prendas: total("cantidad"),
+    pedidos: new Set(ventas.map((v) => v.pedido_id)).size,      // Set = sin repetidos
+    sinCosto: ventas.filter((v) => !v.tieneCosto).reduce((s, v) => s + v.cantidad, 0),
+  };
+}
+
+// "↑ 20% vs la semana pasada"
+function comparar(ahora, antes) {
+  if (antes === 0) return ahora > 0 ? "nuevo 🎉" : "—";
+  const cambio = Math.round(((ahora - antes) / Math.abs(antes)) * 100);
+  return `${cambio >= 0 ? "↑" : "↓"} ${Math.abs(cambio)}%`;
+}
+
+const soles = (n) => `S/ ${n.toFixed(2)}`;
+
+function dibujarVentas() {
+  document.getElementById("periodos").innerHTML = Object.entries(PERIODOS).map(([clave, p]) =>
+    `<button class="chip ${clave === periodoElegido ? "chip--activo" : ""}" type="button" data-periodo="${clave}">${p.texto}</button>`
+  ).join("");
+
+  const ventas = ventasDe(rangoDe(periodoElegido));
+  const ahora = sumar(ventas);
+  const antes = sumar(ventasDe(rangoDe(periodoElegido, 1)));
+  const nombreAntes = PERIODOS[periodoElegido].antes;
+  const gano = ahora.ganancia >= 0;
+
+  // Lo más vendido: juntamos por producto y ordenamos (sort) de más a menos prendas
+  const porProducto = {};
+  ventas.forEach((v) => {
+    const x = porProducto[v.producto_id] ||= { nombre: v.producto, prendas: 0, ganancia: 0 };
+    x.prendas += v.cantidad;
+    x.ganancia += v.venta - v.costo;
+  });
+  const top = Object.values(porProducto).sort((a, b) => b.prendas - a.prendas).slice(0, 5);
+
+  // Día por día (para semana y mes): una fila por cada día que hubo ventas
+  const porDia = {};
+  ventas.forEach((v) => {
+    const dia = v.cuando.toLocaleDateString("es-PE", { weekday: "short", day: "numeric", month: "short" });
+    const x = porDia[dia] ||= { dia, fecha: v.cuando, venta: 0, ganancia: 0 };
+    x.venta += v.venta;
+    x.ganancia += v.venta - v.costo;
+  });
+  const dias = Object.values(porDia).sort((a, b) => b.fecha - a.fecha);
+
+  document.getElementById("ventas-resumen").innerHTML = `
+    <div class="balance ${gano ? "balance--gana" : "balance--pierde"}">
+      <span class="balance__titulo">${gano ? "Ganancia" : "Pérdida"} · ${PERIODOS[periodoElegido].texto.toLowerCase()}</span>
+      <span class="balance__numero">${soles(Math.abs(ahora.ganancia))}</span>
+      <span class="balance__comparar">${comparar(ahora.ganancia, antes.ganancia)} vs ${nombreAntes} (${soles(antes.ganancia)})</span>
+    </div>
+
+    <div class="tablero">
+      ${[
+        ["💰", soles(ahora.venta), "Vendido", `${comparar(ahora.venta, antes.venta)} vs ${nombreAntes}`],
+        ["🧾", soles(ahora.costo), "Costo de lo vendido", ""],
+        ["👗", ahora.prendas, "Prendas", `${ahora.pedidos} pedido${ahora.pedidos === 1 ? "" : "s"}`],
+        ["📈", ahora.venta ? Math.round((ahora.ganancia / ahora.venta) * 100) + "%" : "—", "Margen", "de cada S/ 100, lo que te queda"],
+      ].map(([icono, numero, texto, extra]) => `
+        <div class="tablero__item tablero__item--fijo">
+          <span class="tablero__numero">${icono} ${numero}</span>
+          <span class="tablero__texto">${texto}</span>
+          ${extra ? `<span class="tablero__extra">${extra}</span>` : ""}
+        </div>`).join("")}
+    </div>
+
+    ${ahora.sinCosto ? `<p class="aviso-costo">⚠️ ${ahora.sinCosto} prenda${ahora.sinCosto === 1 ? "" : "s"} vendida${ahora.sinCosto === 1 ? "" : "s"} sin costo: la ganancia sale más alta de lo real. Ponle el costo en Productos (atajo 💲 Sin costo).</p>` : ""}
+
+    ${ventas.length === 0 ? `<p class="contador">Todavía no hay ventas en este periodo. Cuentan los pedidos marcados como Pagado o Entregado.</p>` : `
+      <p class="subtitulo">🏆 Lo más vendido</p>
+      <ul class="boleta">
+        ${top.map((t) => `<li><span>${t.prendas} × ${esc(t.nombre)}</span><b>${soles(t.ganancia)}</b></li>`).join("")}
+      </ul>
+      ${periodoElegido !== "hoy" ? `
+        <p class="subtitulo">📅 Día por día</p>
+        <ul class="boleta">
+          <li class="boleta__cabecera"><span>Día</span><span>Vendido · <b>Ganancia</b></span></li>
+          ${dias.map((d) => `<li><span>${d.dia}</span><span>${soles(d.venta)} · <b>${soles(d.ganancia)}</b></span></li>`).join("")}
+        </ul>` : ""}
+    `}
+    <p class="pedido__ayuda">Ganancia = lo que pagaron − lo que te costó la prenda. No incluye otros gastos (pasajes, bolsas, alquiler).</p>`;
+}
+
+document.getElementById("periodos").addEventListener("click", (evento) => {
+  const chip = evento.target.closest("[data-periodo]");
+  if (!chip) return;
+  periodoElegido = chip.dataset.periodo;
+  dibujarVentas();
 });

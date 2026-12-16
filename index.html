@@ -12,10 +12,12 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- 2. Estilos base de SapeaAlToque (iguales para todas las tiendas) -->
-    <link rel="stylesheet" href="css/estilos.css">
+    <!-- ?v=2: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+         y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
+    <link rel="stylesheet" href="css/estilos.css?v=2">
 
     <!-- 3. Tema de la tienda: va AL FINAL para que sus colores ganen -->
-    <link rel="stylesheet" href="css/tema-sileliz.css">
+    <link rel="stylesheet" href="css/tema-sileliz.css?v=2">
 </head>
 <body>
     <header>
@@ -82,12 +84,20 @@
             </div>
         </div>
     </dialog>
+    <!-- TABLA DE MEDIDAS: la arma app.js con la pestaña "Medidas" de la hoja -->
+    <dialog id="medidas" class="detalle medidas">
+        <div class="detalle__caja">
+            <button id="medidas-cerrar" class="detalle__cerrar" aria-label="Cerrar">&times;</button>
+            <div id="medidas-cuerpo" class="carrito__cuerpo"></div>
+        </div>
+    </dialog>
+
     <!-- Avisito que aparece y se va solo ("✓ Agregado al carrito") -->
     <p id="aviso" class="aviso-flotante" role="status"></p>
 
     <footer>
         <p>&copy; 2026 Sileliz.mas. Todos los derechos reservados.</p>
     </footer>
-    <script src="js/app.js"></script>
+    <script src="js/app.js?v=2"></script>
 </body>
 </html>

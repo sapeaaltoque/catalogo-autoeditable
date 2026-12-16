@@ -1,7 +1,7 @@
 {
   "id": "panel-sileliz",
-  "name": "Panel Sileliz.mas",
-  "short_name": "Panel Sileliz",
+  "name": "Panel administrativo Sileliz.mas",
+  "short_name": "Admin Sileliz",
   "description": "Edita productos, precios, stock y fotos del catálogo de Sileliz.mas",
   "lang": "es",
   "start_url": "panel.html",

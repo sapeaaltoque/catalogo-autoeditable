@@ -535,3 +535,20 @@ footer {
   transition: opacity 0.2s, transform 0.2s;
 }
 .aviso-flotante--visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* ===== TABLA DE MEDIDAS ===== */
+.opcion-fila { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.link-medidas {
+  padding: 0;
+  font: inherit; font-size: 13px;
+  background: none; border: none;
+  color: var(--color-texto);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.tabla-medidas__caja { overflow-x: auto; margin-top: 12px; }   /* si hay muchas columnas, se desliza */
+.tabla-medidas { width: 100%; border-collapse: collapse; font-size: 14px; text-align: center; }
+.tabla-medidas th, .tabla-medidas td { padding: 10px 8px; border-bottom: 1px solid var(--color-borde); }
+.tabla-medidas thead th { font-size: 12px; color: var(--color-gris); font-weight: 700; }
+.tabla-medidas__elegida { background: var(--color-texto); color: var(--color-blanco); }
+@media (min-width: 960px) { .medidas { max-width: 560px; } }
