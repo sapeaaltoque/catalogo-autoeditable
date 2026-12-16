@@ -1,6 +1,7 @@
 // ===== SapeaAlToque API =====
 // doGet  → ENTREGA los productos (con sus variantes) a la web. Es público.
-// doPost → GUARDA cambios del panel de la dueña. Pide clave.
+// doPost → GUARDA. Casi todo pide clave; solo "registrarPedido" es público
+//          (lo usa el catálogo cuando una clienta toca "Pedir por WhatsApp").
 
 // ===================== LEER (doGet) =====================
 function doGet(e) {
@@ -11,7 +12,7 @@ function doGet(e) {
   const variantes = leerPestana(libro, "Variantes");
 
   // 2. A cada producto le "pegamos" sus variantes.
-  //    filter = colador: de las 480 variantes, solo pasan las que tienen su id.
+  //    filter = colador: de las variantes, solo pasan las que tienen su id.
   productos.forEach((producto) => {
     producto.variantes = variantes.filter((v) => v.producto_id === producto.id);
   });
@@ -22,7 +23,9 @@ function doGet(e) {
 // Convierte una pestaña en una lista de "fichas" (objetos).
 // La primera fila son los títulos y se vuelven los nombres de cada dato.
 function leerPestana(libro, nombre) {
-  const datos = libro.getSheetByName(nombre).getDataRange().getValues();
+  const hoja = libro.getSheetByName(nombre);
+  if (!hoja) return [];
+  const datos = hoja.getDataRange().getValues();
   const encabezados = datos.shift();
 
   return datos
@@ -46,6 +49,12 @@ function doPost(e) {
   try {
     const sobre = JSON.parse(e.postData.contents);
 
+    // 0. La ÚNICA puerta sin clave: el catálogo anota un pedido nuevo
+    if (sobre.accion === "registrarPedido") {
+      registrarPedido(sobre.pedido);
+      return responder({ ok: true });
+    }
+
     // 1. Portero: la clave vive escondida en las Propiedades del script,
     //    NO en el código (el código está público en GitHub).
     const claveReal = PropertiesService.getScriptProperties().getProperty("CLAVE");
@@ -54,21 +63,25 @@ function doPost(e) {
     }
 
     // 2. ¿Qué quiere hacer?
-    if (sobre.accion === "probarClave") {
-      return responder({ ok: true });
+    switch (sobre.accion) {
+      case "probarClave":
+        return responder({ ok: true });
+      case "guardarProducto":
+        guardarProducto(sobre);
+        return responder({ ok: true });
+      case "crearProducto":
+        return responder({ ok: true, id: crearProducto(sobre) });
+      case "firmarSubida":
+        return responder(firmarSubida(sobre.id));
+      case "listarPedidos":
+        hojaPedidos();                       // la crea si todavía no existe
+        return responder({ ok: true, pedidos: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Pedidos") });
+      case "actualizarPedido":
+        actualizarPedido(sobre);
+        return responder({ ok: true });
+      default:
+        return responder({ ok: false, error: "Acción desconocida" });
     }
-    if (sobre.accion === "guardarProducto") {
-      guardarProducto(sobre);
-      return responder({ ok: true });
-    }
-    if (sobre.accion === "crearProducto") {
-      const id = crearProducto(sobre);
-      return responder({ ok: true, id: id });
-    }
-    if (sobre.accion === "firmarSubida") {
-      return responder(firmarSubida(sobre.id));
-    }
-    return responder({ ok: false, error: "Acción desconocida" });
   } catch (error) {
     return responder({ ok: false, error: String(error) });
   } finally {
@@ -76,49 +89,80 @@ function doPost(e) {
   }
 }
 
+// ===================== AYUDANTES =====================
+// Busca la columna por su título. Si no existe, la crea al final (así podemos
+// agregar columnas nuevas como "fotos" sin tocar la hoja a mano).
+function columna(hoja, titulo) {
+  const titulos = hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0];
+  let i = titulos.indexOf(titulo);
+  if (i === -1) {
+    i = titulos.length;
+    hoja.getRange(1, i + 1).setValue(titulo);
+  }
+  return i + 1;                                // en la hoja se cuenta desde 1
+}
+
+// Devuelve el número de fila (desde 1) donde está ese id, o -1
+function filaDe(hoja, nombreColumna, valor) {
+  const col = columna(hoja, nombreColumna);
+  const valores = hoja.getRange(1, col, hoja.getLastRow(), 1).getValues();
+  const i = valores.findIndex((f, k) => k > 0 && String(f[0]) === String(valor));
+  return i === -1 ? -1 : i + 1;
+}
+
+// Agrega una fila poniendo cada dato bajo su título
+function agregarFila(hoja, datos) {
+  const titulos = hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0];
+  hoja.appendRow(titulos.map((t) => (t in datos ? datos[t] : "")));
+}
+
+// ===================== PRODUCTOS =====================
 // Escribe en la hoja los cambios de UN producto y de sus tallas
 function guardarProducto(sobre) {
   const libro = SpreadsheetApp.getActiveSpreadsheet();
-
-  // ----- 1. Pestaña Productos -----
   const hojaP = libro.getSheetByName("Productos");
-  const filasP = hojaP.getDataRange().getValues();
-  const titulosP = filasP[0];
-  const colId = titulosP.indexOf("id");
-
-  // findIndex = como find, pero devuelve el NÚMERO de fila
-  const fila = filasP.findIndex((f, i) => i > 0 && f[colId] === sobre.id);
+  const fila = filaDe(hojaP, "id", sobre.id);
   if (fila === -1) throw new Error("No existe el producto " + sobre.id);
 
   // Lista blanca: el panel SOLO puede tocar estas columnas
-  const PERMITIDOS = ["precio", "precio_oferta", "visible", "destacado", "foto_url"];
+  const PERMITIDOS = ["nombre", "categoria", "descripcion", "precio", "precio_oferta",
+                      "visible", "destacado", "foto_url", "fotos"];
   PERMITIDOS.forEach((campo) => {
-    if (campo in sobre.producto) {
-      const col = titulosP.indexOf(campo);
-      // +1 porque en la hoja las filas y columnas empiezan en 1, no en 0
-      hojaP.getRange(fila + 1, col + 1).setValue(sobre.producto[campo]);
+    if (sobre.producto && campo in sobre.producto) {
+      hojaP.getRange(fila, columna(hojaP, campo)).setValue(sobre.producto[campo]);
     }
   });
 
-  // ----- 2. Pestaña Variantes (stock por talla y color) -----
+  if (!sobre.variantes) return;
   const hojaV = libro.getSheetByName("Variantes");
+
+  if (sobre.reemplazarVariantes) {
+    // Modo "lista completa": borramos sus tallas viejas y escribimos las nuevas.
+    // Así se pueden agregar o quitar tallas y colores.
+    const cId = columna(hojaV, "producto_id");
+    const ids = hojaV.getRange(1, cId, hojaV.getLastRow(), 1).getValues();
+    for (let k = ids.length - 1; k >= 1; k--) {         // de abajo hacia arriba, para no "saltar" filas
+      if (String(ids[k][0]) === String(sobre.id)) hojaV.deleteRow(k + 1);
+    }
+    sobre.variantes.forEach((v) => {
+      agregarFila(hojaV, { producto_id: sobre.id, talla: v.talla, color: v.color, stock: Number(v.stock) || 0, precio: "" });
+    });
+    return;
+  }
+
+  // Modo "solo stock": cambia el número de las tallas que ya existen
   const filasV = hojaV.getDataRange().getValues();
   const t = filasV[0];
   const cId = t.indexOf("producto_id"), cTalla = t.indexOf("talla"),
         cColor = t.indexOf("color"), cStock = t.indexOf("stock");
-
-  (sobre.variantes || []).forEach((v) => {
+  sobre.variantes.forEach((v) => {
     const i = filasV.findIndex((f, k) =>
-      k > 0 &&
-      f[cId] === sobre.id &&
-      String(f[cTalla]) === String(v.talla) &&
-      String(f[cColor]) === String(v.color)
-    );
+      k > 0 && f[cId] === sobre.id &&
+      String(f[cTalla]) === String(v.talla) && String(f[cColor]) === String(v.color));
     if (i > -1) hojaV.getRange(i + 1, cStock + 1).setValue(Number(v.stock));
   });
 }
 
-// ===================== CREAR PRODUCTO (parte 2) =====================
 // Agrega una fila en Productos y una fila por talla en Variantes.
 // El id lo inventa el script: mismo prefijo que su categoría + el siguiente número.
 function crearProducto(sobre) {
@@ -134,67 +178,55 @@ function crearProducto(sobre) {
   const prefijo = hermanos.length
     ? String(hermanos[0].id).slice(0, 2)
     : sinTildes(p.categoria).toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
-
   const numeros = productos
     .map((x) => String(x.id))
     .filter((id) => id.startsWith(prefijo))
     .map((id) => Number(id.slice(2)) || 0);
-  const siguiente = Math.max(0, ...numeros) + 1;
-  const id = prefijo + String(siguiente).padStart(2, "0");
+  const id = prefijo + String(Math.max(0, ...numeros) + 1).padStart(2, "0");
 
-  // ----- 2. Fila nueva en Productos, en el orden de los títulos -----
+  // ----- 2. Fila nueva en Productos -----
   const hojaP = libro.getSheetByName("Productos");
-  const titulosP = hojaP.getRange(1, 1, 1, hojaP.getLastColumn()).getValues()[0];
-  const nuevo = {
-    id: id,
-    nombre: p.nombre,
-    categoria: p.categoria,
-    precio: Number(p.precio),
-    precio_oferta: "",
-    foto_url: p.foto_url || "",
-    descripcion: p.descripcion || "",
-    visible: p.visible === true,
-    destacado: p.destacado === true,
-  };
   const ultima = hojaP.getLastRow();
-  hojaP.appendRow(titulosP.map((t) => (t in nuevo ? nuevo[t] : "")));
+  agregarFila(hojaP, {
+    id: id, nombre: p.nombre, categoria: p.categoria, precio: Number(p.precio),
+    precio_oferta: "", foto_url: p.foto_url || "", descripcion: p.descripcion || "",
+    visible: p.visible === true, destacado: p.destacado === true,
+  });
   // Copia el "formato" de la fila de arriba (así visible/destacado salen como casillas)
-  hojaP.getRange(ultima, 1, 1, titulosP.length)
-    .copyTo(hojaP.getRange(ultima + 1, 1, 1, titulosP.length), { formatOnly: true });
+  const ancho = hojaP.getLastColumn();
+  hojaP.getRange(ultima, 1, 1, ancho).copyTo(hojaP.getRange(ultima + 1, 1, 1, ancho), { formatOnly: true });
 
   // ----- 3. Una fila por talla en Variantes -----
   const hojaV = libro.getSheetByName("Variantes");
-  const titulosV = hojaV.getRange(1, 1, 1, hojaV.getLastColumn()).getValues()[0];
   (sobre.variantes || []).forEach((v) => {
-    const fila = { producto_id: id, talla: v.talla, color: v.color, stock: Number(v.stock) || 0, precio: "" };
-    hojaV.appendRow(titulosV.map((t) => (t in fila ? fila[t] : "")));
+    agregarFila(hojaV, { producto_id: id, talla: v.talla, color: v.color, stock: Number(v.stock) || 0, precio: "" });
   });
 
   return id;
 }
 
-// ===================== FIRMA PARA CLOUDINARY (parte 2) =====================
+// ===================== FIRMA PARA CLOUDINARY =====================
 // La foto viaja directo del celular a Cloudinary, pero con un "ticket sellado".
 // El sello (signature) se hace con el API Secret, que vive escondido en las
 // Propiedades del script. Sin sello válido, Cloudinary rechaza la subida.
-function firmarSubida(id) {
+function firmarSubida(nombreFoto) {
   const props = PropertiesService.getScriptProperties();
   const apiKey = props.getProperty("CLOUDINARY_KEY");
   const secreto = props.getProperty("CLOUDINARY_SECRET");
   if (!apiKey || !secreto) {
     return { ok: false, error: "Faltan CLOUDINARY_KEY o CLOUDINARY_SECRET en las Propiedades del script" };
   }
+  // Solo letras, números y guiones (ej: ZA07 o ZA07-k3j9)
+  const publicId = String(nombreFoto).replace(/[^A-Za-z0-9_-]/g, "");
 
   // Lo que vamos a sellar, en orden alfabético (así lo pide Cloudinary)
   const datos = {
     folder: "sileliz",
     invalidate: "true",              // si reemplaza una foto, borra la copia vieja
-    public_id: id,                   // la foto se llamará igual que el producto: ZA07
+    public_id: publicId,
     timestamp: String(Math.floor(Date.now() / 1000)),
   };
-  const texto = Object.keys(datos).sort()
-    .map((k) => k + "=" + datos[k])
-    .join("&");
+  const texto = Object.keys(datos).sort().map((k) => k + "=" + datos[k]).join("&");
 
   // SHA-1 = una "licuadora": mezcla el texto + el secreto y da un código único
   const bytes = Utilities.computeDigest(
@@ -205,8 +237,113 @@ function firmarSubida(id) {
   return Object.assign({ ok: true, api_key: apiKey, signature: firma }, datos);
 }
 
+// ===================== PEDIDOS (mini-CRM) =====================
+// Un pedido puede traer VARIAS prendas (carrito). En la hoja va UNA FILA POR PRENDA
+// y todas comparten el mismo pedido_id (como los renglones de una boleta).
+const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla", "color",
+  "cantidad", "precio", "estado", "cliente", "celular", "notas", "stock_descontado"];
+
+// Si la pestaña Pedidos no existe, la crea con sus títulos.
+// Si ya existía (de antes del carrito), le agrega las columnas que falten.
+function hojaPedidos() {
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let hoja = libro.getSheetByName("Pedidos");
+  if (!hoja) {
+    hoja = libro.insertSheet("Pedidos");
+    hoja.appendRow(TITULOS_PEDIDOS);
+    hoja.setFrozenRows(1);
+  }
+  TITULOS_PEDIDOS.forEach((t) => columna(hoja, t));
+  return hoja;
+}
+
+// Todas las filas (desde 1) que tienen ese valor en esa columna
+function filasDe(hoja, nombreColumna, valor) {
+  const col = columna(hoja, nombreColumna);
+  const valores = hoja.getRange(1, col, hoja.getLastRow(), 1).getValues();
+  const filas = [];
+  valores.forEach((f, k) => { if (k > 0 && String(f[0]) === String(valor)) filas.push(k + 1); });
+  return filas;
+}
+
+// PÚBLICO (sin clave): por eso revisamos todo y cortamos los textos largos.
+// NO toca el stock: muchas clientas solo preguntan. El stock baja recién en "Pagado".
+function registrarPedido(p) {
+  if (!p || !/^S-[A-Z0-9]{4,10}$/.test(String(p.pedido_id))) throw new Error("Pedido inválido");
+  // Pedido viejo (1 prenda) o del carrito (lista "items")
+  const items = Array.isArray(p.items) ? p.items : [p];
+  if (items.length === 0 || items.length > 20) throw new Error("Pedido inválido");
+
+  const hoja = hojaPedidos();
+  if (filaDe(hoja, "pedido_id", p.pedido_id) !== -1) return;   // ya estaba anotado
+
+  const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
+  const fecha = new Date();
+  items.forEach((item) => {
+    const producto = productos.find((x) => x.id === item.producto_id);
+    if (!producto) throw new Error("Producto inválido");
+    const precio = producto.precio_oferta !== "" && producto.precio_oferta < producto.precio
+      ? producto.precio_oferta : producto.precio;               // el precio lo pone la hoja, no la web
+    agregarFila(hoja, {
+      pedido_id: p.pedido_id,
+      fecha: fecha,
+      producto_id: producto.id,
+      producto: producto.nombre,
+      talla: String(item.talla || "").slice(0, 10),
+      color: String(item.color || "").slice(0, 30),
+      cantidad: Math.min(Math.max(parseInt(item.cantidad, 10) || 1, 1), 10),
+      precio: precio,
+      estado: "Nuevo",
+      stock_descontado: false,
+    });
+  });
+}
+
+// Con clave: la dueña cambia estado, cliente, celular o notas del pedido COMPLETO
+// (todas sus filas). El stock: "Pagado" saca las prendas, "Cancelado" las devuelve.
+function actualizarPedido(sobre) {
+  const hoja = hojaPedidos();
+  const filas = filasDe(hoja, "pedido_id", sobre.pedido_id);
+  if (filas.length === 0) throw new Error("No existe el pedido " + sobre.pedido_id);
+
+  const PERMITIDOS = ["estado", "cliente", "celular", "notas"];
+  filas.forEach((fila) => {
+    PERMITIDOS.forEach((campo) => {
+      if (campo in sobre.cambios) {
+        hoja.getRange(fila, columna(hoja, campo)).setValue(String(sobre.cambios[campo]).slice(0, 300));
+      }
+    });
+
+    const celdaDescontado = hoja.getRange(fila, columna(hoja, "stock_descontado"));
+    const yaDescontado = celdaDescontado.getValue() === true;
+    if (sobre.cambios.estado === "Pagado" && !yaDescontado) {
+      if (moverStock(hoja, fila, -1)) celdaDescontado.setValue(true);
+    }
+    if (sobre.cambios.estado === "Cancelado" && yaDescontado) {
+      if (moverStock(hoja, fila, +1)) celdaDescontado.setValue(false);
+    }
+  });
+}
+
+// Suma (+1) o resta (-1) × cantidad al stock de la talla/color de esa fila. true si la encontró
+function moverStock(hoja, fila, signo) {
+  const get = (t) => hoja.getRange(fila, columna(hoja, t)).getValue();
+  const cantidad = Number(get("cantidad")) || 1;
+  const hojaV = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Variantes");
+  const filasV = hojaV.getDataRange().getValues();
+  const t = filasV[0];
+  const i = filasV.findIndex((f, k) => k > 0 &&
+    String(f[t.indexOf("producto_id")]) === String(get("producto_id")) &&
+    String(f[t.indexOf("talla")]) === String(get("talla")) &&
+    String(f[t.indexOf("color")]) === String(get("color")));
+  if (i === -1) return false;
+  const celdaStock = hojaV.getRange(i + 1, t.indexOf("stock") + 1);
+  celdaStock.setValue(Math.max(0, Number(celdaStock.getValue()) + signo * cantidad));
+  return true;
+}
+
 function sinTildes(texto) {
-  return String(texto).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return String(texto).normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
 // Empaqueta cualquier dato como JSON para mandarlo de vuelta

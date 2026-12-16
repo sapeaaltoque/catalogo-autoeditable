@@ -24,6 +24,13 @@ fetch(URL_API)
     todosLosProductos = productos.filter((p) => p.visible === true);
     dibujarChips();
     actualizarVitrina();
+    revisarCarrito();     // por si algo del carrito se agotó o cambió desde la última visita
+
+    // Link compartido (ej: ...?p=ZA01): abrimos ese producto directo
+    const idCompartido = new URLSearchParams(location.search).get("p");
+    if (idCompartido && todosLosProductos.some((p) => p.id === idCompartido)) {
+      abrirDetalle(idCompartido);
+    }
   })
   .catch((error) => {
     console.error("No se pudieron cargar los productos:", error);
@@ -171,11 +178,36 @@ function mostrarProductos(lista) {
 //   c_fill,ar_1:1 → la recorta cuadrada, como el hueco de la tarjeta
 //   w_400   → 400 px de ancho (la tarjeta es chica; el detalle pide 800)
 function urlFoto(p, ancho) {
-  if (!p.foto_url) return "";
-  return String(p.foto_url).replace(
-    "/upload/",
-    `/upload/f_auto,q_auto,c_fill,ar_1:1,w_${ancho}/`
-  );
+  return cocinar(p.foto_url, ancho);
+}
+
+// La misma receta, para cualquier link de Cloudinary
+function cocinar(url, ancho) {
+  if (!url) return "";
+  return String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,ar_1:1,w_${ancho}/`);
+}
+
+// Todas las fotos del producto: la principal + las extra (columna "fotos",
+// separadas por coma). split = "cortar" el texto en cada coma.
+function todasLasFotos(p) {
+  const extra = String(p.fotos || "").split(",").map((u) => u.trim()).filter((u) => u !== "");
+  return [p.foto_url, ...extra].filter((u) => u);
+}
+
+// Galería del detalle: si hay 1 foto, igual que antes; si hay varias,
+// una "tira" que se desliza con el dedo (scroll-snap) + contador 1/3
+function galeriaHTML(p) {
+  const fotos = todasLasFotos(p);
+  if (fotos.length <= 1) return `<div class="foto">${fotoHTML(p, 800)}</div>`;
+  return `
+    <div class="foto galeria">
+      <div class="galeria__tira">
+        ${fotos.map((u, i) => `<img src="${cocinar(u, 800)}" alt="${p.nombre} · foto ${i + 1}" loading="lazy">`).join("")}
+      </div>
+      <button class="galeria__flecha galeria__flecha--izq" data-mover="-1" aria-label="Foto anterior">‹</button>
+      <button class="galeria__flecha galeria__flecha--der" data-mover="1" aria-label="Foto siguiente">›</button>
+      <span class="galeria__contador">1 / ${fotos.length}</span>
+    </div>`;
 }
 
 // Si hay foto, devuelve la etiqueta <img>; si no, nada (queda el hueco gris)
@@ -206,6 +238,7 @@ function prioridad(p) {
 // "notitas" y cada vez que toca algo volvemos a dibujar la ventana.
 // =====================================================================
 let productoAbierto = null;   // el producto de la ventana
+let codigoPedido = "";        // ej: S-K3J9Q (se inventa al abrir el detalle)
 let tallaElegida = null;
 let colorElegido = null;
 
@@ -237,6 +270,10 @@ function abrirDetalle(id) {
   tallaElegida = tallas.length === 1 ? tallas[0] : null;
   colorElegido = colores.length === 1 ? colores[0] : null;
 
+  // Código de pedido para este intento (ej: S-K3J9Q). Va en el mensaje y en
+  // la pestaña Pedidos, así la dueña sabe qué mensaje es de qué pedido.
+  codigoPedido = "S-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+
   dibujarDetalle();
   ventana.showModal();
 }
@@ -250,6 +287,13 @@ ventana.addEventListener("click", (evento) => {
 // 5.3 Elegir talla o color (otro portero, ahora dentro de la ventana)
 document.getElementById("detalle-cuerpo").addEventListener("click", (evento) => {
   const chip = evento.target.closest(".chip");
+  // Flechas de la galería (para la PC, donde no se desliza con el dedo)
+  const flecha = evento.target.closest("[data-mover]");
+  if (flecha) {
+    const tira = document.querySelector(".galeria__tira");
+    tira.scrollBy({ left: tira.clientWidth * Number(flecha.dataset.mover), behavior: "smooth" });
+    return;
+  }
   if (!chip || chip.disabled) return;
   if (chip.dataset.talla) tallaElegida = chip.dataset.talla;
   if (chip.dataset.color) colorElegido = chip.dataset.color;
@@ -299,7 +343,7 @@ function dibujarDetalle() {
     : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
 
   document.getElementById("detalle-cuerpo").innerHTML = `
-    <div class="foto">${fotoHTML(p, 800)}</div>
+    ${galeriaHTML(p)}
     <div class="detalle__info">
       <h2>${p.nombre}</h2>
       ${precioHTML}
@@ -314,6 +358,15 @@ function dibujarDetalle() {
   `;
 
   actualizarBotonWhatsApp(elegida, variantes.length > 0);
+
+  // Contador de la galería: al deslizar, calculamos en qué foto vamos
+  const tira = document.querySelector(".galeria__tira");
+  if (tira) {
+    tira.addEventListener("scroll", () => {
+      const n = Math.round(tira.scrollLeft / tira.clientWidth) + 1;
+      document.querySelector(".galeria__contador").textContent = `${n} / ${tira.children.length}`;
+    });
+  }
 }
 
 // 5.5 El botón verde: se prende solo cuando ya se puede pedir
@@ -325,6 +378,11 @@ function actualizarBotonWhatsApp(elegida, tieneVariantes) {
   // ¿No queda ninguna unidad en ninguna talla? Entonces está agotado
   const agotadoTodo = tieneVariantes && p.variantes.every((v) => Number(v.stock || 0) === 0);
 
+  // El botón del carrito se prende y apaga igual que el verde
+  const agregar = document.getElementById("btn-agregar");
+  agregar.disabled = !listo;
+  agregar.textContent = "🛒 Agregar al carrito";
+
   if (!listo) {
     boton.textContent = agotadoTodo ? "Agotado" : "Elige talla y color";
     boton.classList.add("btn-whatsapp--apagado");
@@ -335,16 +393,216 @@ function actualizarBotonWhatsApp(elegida, tieneVariantes) {
   // El mensaje ya escrito. \n = salto de línea
   let mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n• ${p.nombre}`;
   if (tieneVariantes) mensaje += `\n• Talla: ${tallaElegida}\n• Color: ${colorElegido}`;
-  mensaje += `\n• Precio: S/ ${precioFinal(p).toFixed(2)}\n¿Está disponible?`;
+  mensaje += `\n• Precio: S/ ${precioFinal(p).toFixed(2)}\n• Pedido: ${codigoPedido}\n¿Está disponible?`;
 
   // encodeURIComponent "empaqueta" el texto para que viaje dentro del link
   // (los espacios, tildes y saltos de línea no pueden ir sueltos en una URL)
   boton.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
-  boton.textContent = "Pedir por WhatsApp";
+  boton.textContent = "Pedir solo este por WhatsApp";
   boton.classList.remove("btn-whatsapp--apagado");
 }
+
+// 5.6 Al tocar el botón verde, ANOTAMOS el pedido en la hoja (pestaña Pedidos).
+//     No esperamos la respuesta: WhatsApp se abre igual al toque.
+//     keepalive = "termina de enviarlo aunque la página se vaya a WhatsApp".
+document.getElementById("btn-whatsapp").addEventListener("click", () => {
+  const boton = document.getElementById("btn-whatsapp");
+  if (!boton.href) return;                     // botón apagado
+  fetch(URL_API, {
+    method: "POST",
+    keepalive: true,
+    body: JSON.stringify({
+      accion: "registrarPedido",
+      pedido: {
+        pedido_id: codigoPedido,
+        producto_id: productoAbierto.id,
+        talla: tallaElegida || "",
+        color: colorElegido || "",
+      },
+    }),
+  }).catch(() => {});                          // si falla, el pedido igual llega por WhatsApp
+});
 
 // Costal sin repetidos, pero devuelto como lista normal
 function sinRepetir(lista) {
   return [...new Set(lista)];
 }
+
+// =====================================================================
+// ===== CARRITO =====
+// Manzanita: el carrito es la canasta de la tienda. Meter algo en la
+// canasta NO es comprarlo: por eso aquí NO se toca el stock. El stock
+// baja recién cuando la dueña marca el pedido como "Pagado" en el panel.
+//
+// Receta:
+//  1. La canasta es una lista de { producto_id, talla, color, cantidad }
+//  2. Se guarda en el "bolsillo" del celular (localStorage): si cierra la
+//     página y vuelve, sigue ahí.
+//  3. Nombre, foto y precio NO se guardan: se buscan al dibujar, así
+//     siempre salen los de hoy (si la dueña cambió el precio, se ve el nuevo).
+// =====================================================================
+const BOLSILLO_CARRITO = "sapeaaltoque-carrito";
+let carrito = JSON.parse(localStorage.getItem(BOLSILLO_CARRITO) || "[]");
+let codigoCarrito = "";
+
+function guardarCarrito() {
+  localStorage.setItem(BOLSILLO_CARRITO, JSON.stringify(carrito));
+  dibujarBotonCarrito();
+}
+
+// ¿Cuántas hay de esa talla y color? (sin variantes = hasta 10)
+function stockDeItem(item) {
+  const p = todosLosProductos.find((x) => x.id === item.producto_id);
+  if (!p) return 0;
+  if (!(p.variantes || []).length) return 10;
+  const v = p.variantes.find((x) => String(x.talla) === item.talla && String(x.color) === item.color);
+  return v ? Number(v.stock || 0) : 0;
+}
+
+// Limpia la canasta: saca lo que ya no existe, se ocultó o se agotó,
+// y baja la cantidad si ahora hay menos stock
+function revisarCarrito() {
+  carrito = carrito
+    .filter((item) => {
+      const p = todosLosProductos.find((x) => x.id === item.producto_id);
+      return p && p.visible !== false && stockDeItem(item) > 0;
+    })
+    .map((item) => ({ ...item, cantidad: Math.min(item.cantidad, stockDeItem(item)) }));
+  guardarCarrito();
+}
+
+// 1. El botón flotante con el globito (reduce = ir sumando las cantidades)
+function dibujarBotonCarrito() {
+  const total = carrito.reduce((suma, item) => suma + item.cantidad, 0);
+  document.getElementById("ver-carrito").hidden = total === 0;
+  document.getElementById("carrito-cuenta").textContent = total;
+}
+
+// 2. Agregar desde el detalle. Si ya estaba esa misma talla y color, suma 1
+document.getElementById("btn-agregar").addEventListener("click", () => {
+  const nuevo = { producto_id: productoAbierto.id, talla: tallaElegida || "", color: colorElegido || "", cantidad: 1 };
+  const yaEsta = carrito.find((i) =>
+    i.producto_id === nuevo.producto_id && i.talla === nuevo.talla && i.color === nuevo.color);
+
+  if (yaEsta) {
+    if (yaEsta.cantidad >= stockDeItem(yaEsta)) {
+      avisar(`Solo hay ${stockDeItem(yaEsta)} en esa talla y color`);
+      return;
+    }
+    yaEsta.cantidad += 1;
+  } else {
+    carrito.push(nuevo);
+  }
+  guardarCarrito();
+  ventana.close();
+  avisar("✓ Agregado al carrito");
+});
+
+// 3. La ventana del carrito
+const ventanaCarrito = document.getElementById("carrito");
+document.getElementById("ver-carrito").addEventListener("click", () => {
+  revisarCarrito();
+  // Un código nuevo por cada vez que abre el carrito (ej: S-K3J9Q)
+  codigoCarrito = "S-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+  dibujarCarrito();
+  ventanaCarrito.showModal();
+});
+document.getElementById("carrito-cerrar").addEventListener("click", () => ventanaCarrito.close());
+ventanaCarrito.addEventListener("click", (evento) => {
+  if (evento.target === ventanaCarrito) ventanaCarrito.close();
+});
+
+function dibujarCarrito() {
+  const lista = document.getElementById("carrito-lista");
+  const enviar = document.getElementById("btn-enviar-carrito");
+
+  if (carrito.length === 0) {
+    lista.innerHTML = `<p class="carrito__vacio">Tu carrito está vacío.</p>`;
+    document.getElementById("carrito-total").textContent = "";
+    enviar.classList.add("btn-whatsapp--apagado");
+    enviar.removeAttribute("href");
+    return;
+  }
+
+  // map = fotocopiadora: una fila por prenda
+  lista.innerHTML = carrito.map((item, i) => {
+    const p = todosLosProductos.find((x) => x.id === item.producto_id);
+    const detalle = [item.talla, item.color].filter((x) => x).join(" · ");
+    return `
+      <div class="linea">
+        <div class="linea__foto">${fotoHTML(p, 160)}</div>
+        <div class="linea__info">
+          <p class="linea__nombre">${p.nombre}</p>
+          <p class="linea__detalle">${detalle}</p>
+          <p class="linea__precio">S/ ${(precioFinal(p) * item.cantidad).toFixed(2)}</p>
+        </div>
+        <div class="linea__cantidad">
+          <button type="button" data-i="${i}" data-cambio="-1" aria-label="Uno menos">−</button>
+          <span>${item.cantidad}</span>
+          <button type="button" data-i="${i}" data-cambio="1" aria-label="Uno más" ${item.cantidad >= stockDeItem(item) ? "disabled" : ""}>+</button>
+        </div>
+      </div>`;
+  }).join("");
+
+  // El total: reduce va sumando precio × cantidad
+  const total = carrito.reduce((suma, item) => {
+    const p = todosLosProductos.find((x) => x.id === item.producto_id);
+    return suma + precioFinal(p) * item.cantidad;
+  }, 0);
+  document.getElementById("carrito-total").textContent = `Total: S/ ${total.toFixed(2)}`;
+
+  // El mensaje, una línea por prenda
+  const lineas = carrito.map((item, i) => {
+    const p = todosLosProductos.find((x) => x.id === item.producto_id);
+    const partes = [p.nombre, item.talla && `Talla ${item.talla}`, item.color, `x${item.cantidad}`,
+      `S/ ${(precioFinal(p) * item.cantidad).toFixed(2)}`].filter((x) => x);
+    return `${i + 1}) ${partes.join(" · ")}`;
+  });
+  const mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n${lineas.join("\n")}\n\nTotal: S/ ${total.toFixed(2)}\nPedido: ${codigoCarrito}\n¿Está disponible?`;
+  enviar.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
+  enviar.classList.remove("btn-whatsapp--apagado");
+}
+
+// + y −: si llega a 0, la prenda sale del carrito (splice = sacar de la lista)
+document.getElementById("carrito-lista").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-cambio]");
+  if (!boton) return;
+  const i = Number(boton.dataset.i);
+  carrito[i].cantidad += Number(boton.dataset.cambio);
+  if (carrito[i].cantidad <= 0) carrito.splice(i, 1);
+  guardarCarrito();
+  dibujarCarrito();
+});
+
+// 4. Enviar: anotamos el pedido (con todas sus prendas) y vaciamos la canasta.
+//    WhatsApp se abre solo porque el botón es un link (<a href>).
+document.getElementById("btn-enviar-carrito").addEventListener("click", () => {
+  if (!document.getElementById("btn-enviar-carrito").href) return;
+  fetch(URL_API, {
+    method: "POST",
+    keepalive: true,
+    body: JSON.stringify({
+      accion: "registrarPedido",
+      pedido: { pedido_id: codigoCarrito, items: carrito },
+    }),
+  }).catch(() => {});
+  // Un ratito después (para que el link alcance a abrirse) vaciamos todo
+  setTimeout(() => {
+    carrito = [];
+    guardarCarrito();
+    ventanaCarrito.close();
+    avisar("✓ Pedido enviado. ¡Gracias!");
+  }, 300);
+});
+
+// Avisito que aparece 2 segundos y se va
+let relojAviso = null;
+function avisar(texto) {
+  const aviso = document.getElementById("aviso");
+  aviso.textContent = texto;
+  aviso.classList.add("aviso-flotante--visible");
+  clearTimeout(relojAviso);
+  relojAviso = setTimeout(() => aviso.classList.remove("aviso-flotante--visible"), 2000);
+}
+
+dibujarBotonCarrito();

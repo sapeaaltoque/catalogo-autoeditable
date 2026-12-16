@@ -406,6 +406,42 @@ header .marca {
   }
 }
 
+/* ----- Galería del detalle (varias fotos) ----- */
+.galeria__tira {
+  display: flex;
+  width: 100%; height: 100%;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;        /* al soltar el dedo, "encaja" en una foto */
+  scrollbar-width: none;
+}
+.galeria__tira img {
+  flex: 0 0 100%;                       /* cada foto ocupa todo el ancho */
+  scroll-snap-align: start;
+  width: 100%; height: 100%;
+  object-fit: cover;
+}
+.galeria__flecha {
+  position: absolute; top: 50%;
+  transform: translateY(-50%);
+  width: 34px; height: 34px;
+  border: none; border-radius: var(--radio-chip);
+  background: rgba(255, 255, 255, 0.85);
+  font-size: 22px; line-height: 1;
+  cursor: pointer;
+}
+.galeria__flecha--izq { left: 8px; }
+.galeria__flecha--der { right: 8px; }
+@media (hover: none) { .galeria__flecha { display: none; } }   /* en celular se desliza con el dedo */
+
+.galeria__contador {
+  position: absolute; right: 8px; bottom: 8px;
+  padding: 2px 8px;
+  border-radius: var(--radio-chip);
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--color-blanco);
+  font-size: 12px;
+}
+
 /* ===== 8. PIE ===== */
 footer {
   text-align: center;
@@ -413,3 +449,89 @@ footer {
   color: var(--color-gris);
   padding: 16px;
 }
+/* ===== CARRITO ===== */
+.detalle__pie { display: grid; gap: 8px; }
+.btn-agregar {
+  padding: 14px;
+  font: inherit; font-weight: 700;
+  border: none;
+  border-radius: var(--radio-chip);
+  background: var(--color-texto);
+  color: var(--color-blanco);
+  cursor: pointer;
+}
+.btn-agregar:disabled { background: var(--color-deshabilitado); cursor: default; }
+
+/* Botón flotante abajo a la derecha, con globito rojo */
+.carrito-flotante {
+  position: fixed; right: 16px; bottom: 16px; z-index: 20;
+  display: flex; align-items: center; gap: 6px;
+  padding: 12px 16px;
+  font: inherit; font-size: 20px;
+  border: none;
+  border-radius: var(--radio-chip);
+  background: var(--color-texto);
+  color: var(--color-blanco);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.carrito-flotante[hidden] { display: none; }
+.carrito-flotante__globo {
+  min-width: 22px; padding: 1px 6px;
+  border-radius: var(--radio-chip);
+  background: var(--color-primario);
+  font-size: 13px; font-weight: 700;
+}
+
+/* La ventana del carrito usa la misma "hoja" que el detalle */
+.carrito__cuerpo { padding: 16px; overflow-y: auto; }
+.carrito__cuerpo h2 { margin: 0 0 12px; font-size: 20px; }
+.carrito__vacio { color: var(--color-gris); }
+.linea {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;   /* foto | nombre y precio | − 1 + */
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-borde);
+}
+.linea__foto { width: 64px; height: 64px; border-radius: var(--radio-foto); overflow: hidden; background: var(--color-foto); }
+.linea__foto img { width: 100%; height: 100%; object-fit: cover; }
+.linea__info p { margin: 0; }
+.linea__nombre  { font-weight: 700; font-size: 14px; }
+.linea__detalle { font-size: 12px; color: var(--color-gris); }
+.linea__precio  { font-size: 14px; margin-top: 2px; }
+.linea__cantidad { display: flex; align-items: center; gap: 8px; }
+.linea__cantidad button {
+  width: 32px; height: 32px;
+  font: inherit; font-size: 18px;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-chip);
+  background: var(--color-blanco);
+  color: var(--color-texto);
+  cursor: pointer;
+}
+.linea__cantidad button:disabled { color: var(--color-deshabilitado); cursor: default; }
+.carrito__total { margin: 14px 0 4px; font-size: 18px; font-weight: 700; text-align: right; }
+.carrito__nota  { margin: 0; font-size: 12px; color: var(--color-gris); }
+
+@media (min-width: 960px) {
+  .carrito { max-width: 480px; }
+  .carrito .detalle__pie { padding: 12px 16px 16px; border-top: 1px solid var(--color-borde); }
+}
+
+/* Avisito que sube desde abajo y se va solo */
+.aviso-flotante {
+  position: fixed; left: 50%; bottom: 84px; z-index: 30;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--radio-chip);
+  background: var(--color-texto);
+  color: var(--color-blanco);
+  font-size: 14px;
+  transform: translate(-50%, 20px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.aviso-flotante--visible { opacity: 1; transform: translate(-50%, 0); }

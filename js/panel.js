@@ -9,6 +9,9 @@ const BOLSILLO = "sapeaaltoque-clave";
 
 let productos = [];   // TODOS, también los ocultos (el panel sí los ve)
 
+// Tablero: qué "atajo" está prendido ("" = ninguno, se ven todos)
+let filtroRapido = "";
+
 // Páginas: como un libro, mostramos 10 productos por "hoja"
 const POR_PAGINA = 10;
 let pagina = 1;
@@ -67,6 +70,7 @@ async function abrirPanel() {
   const r = await fetch(URL_API);
   productos = await r.json();
   dibujarLista();
+  cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
 
   // Las categorías que ya existen, como sugerencias del formulario "Agregar"
   const categorias = [...new Set(productos.map((p) => p.categoria))].sort();
@@ -93,10 +97,48 @@ function limpiar(texto) {
   return String(texto).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
+// ===== TABLERO: 5 "preguntas" que la dueña se hace cada día =====
+// Cada pregunta es una función que dice true/false para un producto.
+// Las usamos 2 veces: para CONTAR (tablero) y para FILTRAR (lista).
+const stockDe = (p) => (p.variantes || []).reduce((s, v) => s + Number(v.stock || 0), 0);
+const ATAJOS = {
+  sinStock:  { texto: "Sin stock",       icono: "🚫", cumple: (p) => p.visible && stockDe(p) === 0 },
+  pocoStock: { texto: "Poco stock (≤2)", icono: "⚠️", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
+  sinFoto:   { texto: "Sin foto",        icono: "📷", cumple: (p) => p.visible && !p.foto_url },
+  enOferta:  { texto: "En oferta",       icono: "🏷️", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio },
+  ocultos:   { texto: "Ocultos",         icono: "🙈", cumple: (p) => !p.visible },
+};
+
+function dibujarTablero() {
+  document.getElementById("tablero").innerHTML = Object.entries(ATAJOS)
+    .map(([clave, a]) => {
+      const cuantos = productos.filter(a.cumple).length;   // filter + length = contar
+      const activo = clave === filtroRapido ? "tablero__item--activo" : "";
+      return `
+        <button class="tablero__item ${activo}" data-atajo="${clave}" type="button">
+          <span class="tablero__numero">${a.icono} ${cuantos}</span>
+          <span class="tablero__texto">${a.texto}</span>
+        </button>`;
+    })
+    .join("");
+}
+
+// Tocar un atajo lo prende; tocarlo otra vez lo apaga
+document.getElementById("tablero").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-atajo]");
+  if (!boton) return;
+  filtroRapido = filtroRapido === boton.dataset.atajo ? "" : boton.dataset.atajo;
+  pagina = 1;
+  dibujarLista();
+});
+
 function dibujarLista() {
+  dibujarTablero();
   const buscado = limpiar(document.getElementById("buscador-panel").value.trim());
   const lista = productos.filter(
-    (p) => limpiar(p.nombre).includes(buscado) || limpiar(p.id).includes(buscado)
+    (p) =>
+      (limpiar(p.nombre).includes(buscado) || limpiar(p.id).includes(buscado)) &&
+      (!filtroRapido || ATAJOS[filtroRapido].cumple(p))     // segundo colador: el atajo
   );
 
   // ¿Cuántas páginas salen? Math.ceil redondea hacia arriba: 142 / 10 = 14.2 → 15
@@ -108,8 +150,9 @@ function dibujarLista() {
   const inicio = (pagina - 1) * POR_PAGINA;
   const pedazo = lista.slice(inicio, inicio + POR_PAGINA);
 
-  document.getElementById("estado").textContent =
-    `${lista.length} de ${productos.length} productos · toca uno para editarlo`;
+  document.getElementById("estado").textContent = filtroRapido
+    ? `${lista.length} con "${ATAJOS[filtroRapido].texto}" · toca el atajo otra vez para ver todos`
+    : `${lista.length} de ${productos.length} productos · toca uno para editarlo`;
 
   // map = fotocopiadora: un <details> por producto (solo los de esta página)
   document.getElementById("lista").innerHTML = pedazo.map(itemHTML).join("");
@@ -122,37 +165,37 @@ function dibujarLista() {
 
 // ===== 5. Cómo se ve cada producto =====
 function itemHTML(p) {
-  const stockTotal = (p.variantes || []).reduce((s, v) => s + Number(v.stock || 0), 0);
-  const foto = p.foto_url
-    ? `style="background-image:url('${String(p.foto_url).replace("/upload/", "/upload/f_auto,q_auto,c_fill,w_96,h_96/")}')"`
-    : "";
-
-  // Una cajita de stock por cada talla + color
-  const stocks = (p.variantes || [])
-    .map((v) => `
-      <label class="campo">${v.talla} · ${v.color}
-        <input type="number" min="0" step="1" inputmode="numeric"
-               data-talla="${v.talla}" data-color="${v.color}" value="${v.stock}">
-      </label>`)
-    .join("");
+  const miniatura = (url, lado) =>
+    String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,w_${lado},h_${lado}/`);
+  const foto = p.foto_url ? `style="background-image:url('${miniatura(p.foto_url, 96)}')"` : "";
+  const extras = String(p.fotos || "").split(",").map((u) => u.trim()).filter((u) => u);
 
   return `
     <details class="item ${p.visible ? "" : "item--oculto"}">
       <summary>
         <span class="item__foto" ${foto}></span>
         <span class="item__texto">
-          <p class="item__nombre">${p.nombre}</p>
-          <p class="item__datos">${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${stockTotal} en stock${p.visible ? "" : " · OCULTO"}</p>
+          <p class="item__nombre">${esc(p.nombre)}</p>
+          <p class="item__datos">${resumen(p)}</p>
         </span>
       </summary>
 
       <form class="editar" data-id="${p.id}">
         <div class="campos">
+          <label class="campo campo--ancho">Nombre
+            <input name="nombre" type="text" value="${esc(p.nombre)}" required>
+          </label>
+          <label class="campo">Categoría
+            <input name="categoria" type="text" list="categorias" value="${esc(p.categoria)}" required>
+          </label>
           <label class="campo">Precio (S/)
             <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio}" required>
           </label>
           <label class="campo">Precio oferta (vacío = sin oferta)
             <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}">
+          </label>
+          <label class="campo campo--ancho">Descripción
+            <input name="descripcion" type="text" value="${esc(p.descripcion)}">
           </label>
         </div>
 
@@ -161,86 +204,166 @@ function itemHTML(p) {
           <label><input name="destacado" type="checkbox" ${p.destacado ? "checked" : ""}> Nuevo</label>
         </div>
 
-        ${stocks ? `<p class="subtitulo">Stock por talla</p><div class="stocks">${stocks}</div>` : ""}
+        <!-- Tallas y colores: una fila por cada combinación. ✕ la quita, + agrega otra -->
+        <p class="subtitulo">Tallas, colores y stock</p>
+        <div class="variantes">
+          ${(p.variantes || []).map(filaVarianteHTML).join("")}
+        </div>
+        <button class="btn-texto btn-agregar-fila" type="button" data-accion="agregar-fila">+ Agregar talla o color</button>
 
-        <label class="cambiar-foto">${p.foto_url ? "Cambiar foto" : "Agregar foto"}
+        <!-- Fotos: la principal + las extra (se ven deslizando en el catálogo) -->
+        <p class="subtitulo">Fotos</p>
+        <div class="fotos">
+          ${p.foto_url ? `<span class="foto-mini foto-mini--principal" style="background-image:url('${miniatura(p.foto_url, 160)}')" title="Principal"></span>` : ""}
+          ${extras.map((u) => `
+            <span class="foto-mini" data-url="${u}" style="background-image:url('${miniatura(u, 160)}')">
+              <button type="button" class="foto-mini__quitar" data-accion="quitar-foto" aria-label="Quitar foto">✕</button>
+            </span>`).join("")}
+        </div>
+        <label class="cambiar-foto">${p.foto_url ? "Cambiar foto principal" : "Agregar foto principal"}
           <input name="foto" type="file" accept="image/*">
         </label>
+        <label class="cambiar-foto">Agregar fotos extra (puedes elegir varias)
+          <input name="fotos_extra" type="file" accept="image/*" multiple>
+        </label>
 
-        <button class="btn-principal" type="submit">Guardar</button>
+        <div class="botones">
+          <button class="btn-principal" type="submit">Guardar</button>
+          <button class="btn-secundario" type="button" data-accion="compartir">📤 Compartir</button>
+        </div>
         <p class="guardado"></p>
       </form>
     </details>`;
 }
+
+// Una fila de talla/color/stock (la usamos al dibujar y al tocar "+ Agregar")
+function filaVarianteHTML(v = { talla: "", color: "", stock: 1 }) {
+  return `
+    <div class="variante">
+      <input class="v-talla" type="text" placeholder="Talla" value="${esc(v.talla)}" aria-label="Talla">
+      <input class="v-color" type="text" placeholder="Color" value="${esc(v.color)}" aria-label="Color">
+      <input class="v-stock" type="number" min="0" step="1" inputmode="numeric" value="${v.stock}" aria-label="Stock">
+      <button type="button" class="variante__quitar" data-accion="quitar-fila" aria-label="Quitar">✕</button>
+    </div>`;
+}
+
+// La línea gris de cada producto: id · precio · stock · OCULTO
+function resumen(p) {
+  return `${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${stockDe(p)} en stock${p.visible ? "" : " · OCULTO"}`;
+}
+
+// ===== 5b. Botoncitos dentro de cada producto (un solo "portero") =====
+document.getElementById("lista").addEventListener("click", async (evento) => {
+  const boton = evento.target.closest("[data-accion]");
+  if (!boton) return;
+  const form = boton.closest("form");
+  const accion = boton.dataset.accion;
+
+  if (accion === "agregar-fila") {
+    // La nueva fila copia el color de la última (casi siempre es el mismo)
+    const filas = form.querySelectorAll(".variante");
+    const ultimoColor = filas.length ? filas[filas.length - 1].querySelector(".v-color").value : "";
+    form.querySelector(".variantes").insertAdjacentHTML("beforeend", filaVarianteHTML({ talla: "", color: ultimoColor, stock: 1 }));
+    form.querySelector(".variante:last-child .v-talla").focus();
+  }
+  if (accion === "quitar-fila") boton.closest(".variante").remove();
+  if (accion === "quitar-foto") boton.closest(".foto-mini").remove();   // se borra de verdad al Guardar
+
+  if (accion === "compartir") {
+    // El link directo al producto en el catálogo: ...index.html?p=ZA01
+    const link = new URL(`index.html?p=${form.dataset.id}`, location.href).href;
+    const nombre = form.elements.nombre.value;
+    if (navigator.share) {
+      // En el celular abre el menú de compartir del teléfono (WhatsApp, Instagram…)
+      navigator.share({ title: nombre, text: `Mira ${nombre} en Sileliz.mas 👗`, url: link }).catch(() => {});
+    } else {
+      await navigator.clipboard.writeText(link);       // en la PC: lo copia
+      const msg = form.querySelector(".guardado");
+      msg.className = "guardado guardado--ok";
+      msg.textContent = "📋 Link copiado. Pégalo donde quieras.";
+    }
+  }
+});
 
 // ===== 6. Guardar: un solo "portero" para todos los formularios =====
 document.getElementById("lista").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const form = evento.target;
   const id = form.dataset.id;
+  const f = form.elements;
   const mensaje = form.querySelector(".guardado");
-  const boton = form.querySelector("button");
+  const boton = form.querySelector("button[type=submit]");
 
   // 6a. Juntamos lo que escribió la dueña (form.elements = las cajitas del formulario, por su "name")
-  const oferta = form.elements.precio_oferta.value;
+  const oferta = f.precio_oferta.value;
   const cambios = {
-    precio: Number(form.elements.precio.value),
+    nombre: f.nombre.value.trim(),
+    categoria: f.categoria.value.trim(),
+    descripcion: f.descripcion.value.trim(),
+    precio: Number(f.precio.value),
     precio_oferta: oferta === "" ? "" : Number(oferta),
-    visible: form.elements.visible.checked,
-    destacado: form.elements.destacado.checked,
+    visible: f.visible.checked,
+    destacado: f.destacado.checked,
   };
-  const variantes = [...form.querySelectorAll("[data-talla]")].map((input) => ({
-    talla: input.dataset.talla,
-    color: input.dataset.color,
-    stock: Number(input.value || 0),
-  }));
+  // Las filas de tallas → lista de variantes (las que no tienen talla se ignoran)
+  const variantes = [...form.querySelectorAll(".variante")]
+    .map((fila) => ({
+      talla: fila.querySelector(".v-talla").value.trim(),
+      color: fila.querySelector(".v-color").value.trim(),
+      stock: Number(fila.querySelector(".v-stock").value || 0),
+    }))
+    .filter((v) => v.talla !== "");
+  // Fotos extra que siguen en pantalla (las que no se quitaron con ✕)
+  const fotosQueQuedan = [...form.querySelectorAll(".foto-mini[data-url]")].map((el) => el.dataset.url);
 
   // 6b. Revisión rápida antes de mandar
-  if (cambios.precio_oferta !== "" && cambios.precio_oferta >= cambios.precio) {
+  const error = (texto) => {
     mensaje.className = "guardado guardado--error";
-    mensaje.textContent = "La oferta debe ser menor que el precio.";
-    return;
+    mensaje.textContent = texto;
+    boton.disabled = false;
+  };
+  if (cambios.precio_oferta !== "" && cambios.precio_oferta >= cambios.precio) {
+    return error("La oferta debe ser menor que el precio.");
   }
 
-  // 6c. Mandamos el sobre (si eligió foto nueva, primero la subimos)
+  // 6c. Subimos las fotos nuevas (si eligió alguna)
   boton.disabled = true;
   mensaje.className = "guardado";
-  const archivo = form.elements.foto.files[0];
-  if (archivo) {
-    mensaje.textContent = "Subiendo foto…";
-    const subida = await subirFoto(archivo, id);
-    if (!subida.ok) {
-      boton.disabled = false;
-      mensaje.className = "guardado guardado--error";
-      mensaje.textContent = subida.error;
-      return;
-    }
+  if (f.foto.files[0]) {
+    mensaje.textContent = "Subiendo foto principal…";
+    const subida = await subirFoto(f.foto.files[0], id);
+    if (!subida.ok) return error(subida.error);
     cambios.foto_url = subida.url;
   }
+  const nuevas = [...f.fotos_extra.files];
+  for (let i = 0; i < nuevas.length; i++) {
+    mensaje.textContent = `Subiendo foto extra ${i + 1} de ${nuevas.length}…`;
+    // Nombre único: ZA01-k3j9q (el id + un pedacito al azar)
+    const subida = await subirFoto(nuevas[i], `${id}-${Math.random().toString(36).slice(2, 7)}`);
+    if (!subida.ok) return error(subida.error);
+    fotosQueQuedan.push(subida.url);
+  }
+  cambios.fotos = fotosQueQuedan.join(", ");   // join = unir con comas (lo contrario de split)
+
+  // 6d. Mandamos el sobre. reemplazarVariantes: la hoja queda IGUAL a la lista de la pantalla
   mensaje.textContent = "Guardando…";
-  const r = await enviar({ accion: "guardarProducto", id, producto: cambios, variantes });
+  const r = await enviar({ accion: "guardarProducto", id, producto: cambios, variantes, reemplazarVariantes: true });
   boton.disabled = false;
 
   if (r.ok) {
-    // Actualizamos nuestra copia para que el resumen muestre lo nuevo
+    // Actualizamos nuestra copia y volvemos a dibujar ESTE producto (queda abierto)
     const p = productos.find((x) => x.id === id);
-    Object.assign(p, cambios);
-    variantes.forEach((v) => {
-      const original = p.variantes.find((x) => String(x.talla) === v.talla && String(x.color) === v.color);
-      if (original) original.stock = v.stock;
-    });
-    mensaje.className = "guardado guardado--ok";
-    mensaje.textContent = "✓ Guardado. El catálogo ya lo muestra.";
-    const datos = form.closest(".item").querySelector(".item__datos");
-    const stockTotal = p.variantes.reduce((s, v) => s + Number(v.stock || 0), 0);
-    datos.textContent = `${p.id} · S/ ${p.precio.toFixed(2)} · ${stockTotal} en stock${p.visible ? "" : " · OCULTO"}`;
-    form.closest(".item").classList.toggle("item--oculto", !p.visible);
+    Object.assign(p, cambios, { variantes });
+    const item = form.closest(".item");
+    item.outerHTML = itemHTML(p);
+    const nuevo = document.querySelector(`form[data-id="${id}"]`);
+    nuevo.closest(".item").open = true;
+    nuevo.querySelector(".guardado").className = "guardado guardado--ok";
+    nuevo.querySelector(".guardado").textContent = "✓ Guardado. El catálogo ya lo muestra.";
+    dibujarTablero();                       // los números del tablero se actualizan al toque
   } else {
-    mensaje.className = "guardado guardado--error";
-    mensaje.textContent = r.error || "No se pudo guardar.";
-    if (r.error === "Clave incorrecta") {
-      localStorage.removeItem(BOLSILLO);
-    }
+    error(r.error || "No se pudo guardar.");
+    if (r.error === "Clave incorrecta") localStorage.removeItem(BOLSILLO);
   }
 });
 
@@ -402,4 +525,204 @@ botonInstalar.addEventListener("click", async () => {
 // 3. Ya instalada, escondemos el botón
 window.addEventListener("appinstalled", () => {
   botonInstalar.hidden = true;
+});
+
+// =====================================================================
+// ===== PESTAÑAS: 📦 Productos | 🧾 Pedidos =====
+// Receta: las dos "hojas del cuaderno" ya están en el HTML; solo
+// escondemos una y mostramos la otra (hidden = true / false).
+// =====================================================================
+document.querySelector(".pestanas").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-vista]");
+  if (!boton) return;
+  const vista = boton.dataset.vista;
+  document.querySelectorAll(".pestana").forEach((b) => b.classList.toggle("pestana--activa", b === boton));
+  document.getElementById("vista-productos").hidden = vista !== "productos";
+  document.getElementById("vista-pedidos").hidden = vista !== "pedidos";
+  if (vista === "pedidos") cargarPedidos();     // siempre traemos lo último
+});
+
+// =====================================================================
+// ===== PEDIDOS (mini-CRM) =====
+// Cada vez que una clienta toca "Pedir por WhatsApp" en el catálogo,
+// el script anota una fila en la pestaña "Pedidos" con estado "Nuevo".
+// Aquí la dueña lo sigue: Nuevo → Pagado → Entregado (o Cancelado).
+// =====================================================================
+const ESTADOS = ["Nuevo", "Pagado", "Entregado", "Cancelado"];
+let pedidos = [];
+let estadoElegido = "Todos";
+
+// esc = "ponerle guantes" al texto: los pedidos vienen de internet,
+// así que < y > se muestran como letras y no como código.
+function esc(texto) {
+  return String(texto ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function cargarPedidos() {
+  const r = await enviar({ accion: "listarPedidos" });
+  if (!r.ok) {
+    document.getElementById("estado-pedidos").textContent = r.error || "No se pudieron traer los pedidos.";
+    return;
+  }
+  // En la hoja hay UNA FILA POR PRENDA. Aquí juntamos las filas que tienen
+  // el mismo pedido_id en una sola "boleta" con sus líneas.
+  const boletas = {};
+  r.pedidos.forEach((fila) => {
+    const b = boletas[fila.pedido_id] ||= { ...fila, lineas: [], total: 0 };
+    const cantidad = Number(fila.cantidad) || 1;
+    b.lineas.push({ ...fila, cantidad });
+    b.total += Number(fila.precio || 0) * cantidad;
+  });
+  // sort: el más nuevo arriba (como los chats de WhatsApp)
+  pedidos = Object.values(boletas).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+  dibujarPedidos();
+}
+
+function dibujarPedidos() {
+  // 1. El globito rojo de la pestaña: cuántos "Nuevo" hay
+  const nuevos = pedidos.filter((p) => p.estado === "Nuevo").length;
+  const globo = document.getElementById("pedidos-nuevos");
+  globo.hidden = nuevos === 0;
+  globo.textContent = nuevos;
+
+  // 2. Resumen: nuevos, por entregar y lo vendido este mes (reduce = ir sumando)
+  const hoy = new Date();
+  const delMes = (p) => {
+    const f = new Date(p.fecha);
+    return f.getMonth() === hoy.getMonth() && f.getFullYear() === hoy.getFullYear();
+  };
+  const vendido = pedidos
+    .filter((p) => (p.estado === "Pagado" || p.estado === "Entregado") && delMes(p))
+    .reduce((suma, p) => suma + p.total, 0);
+  document.getElementById("resumen-pedidos").innerHTML = [
+    ["🆕", nuevos, "Nuevos por atender"],
+    ["📦", pedidos.filter((p) => p.estado === "Pagado").length, "Pagados por entregar"],
+    ["💰", `S/ ${vendido.toFixed(2)}`, "Vendido este mes"],
+  ].map(([icono, numero, texto]) => `
+    <div class="tablero__item tablero__item--fijo">
+      <span class="tablero__numero">${icono} ${numero}</span>
+      <span class="tablero__texto">${texto}</span>
+    </div>`).join("");
+
+  // 3. Chips de estado con su contador
+  document.getElementById("estados").innerHTML = ["Todos", ...ESTADOS].map((e) => {
+    const cuantos = e === "Todos" ? pedidos.length : pedidos.filter((p) => p.estado === e).length;
+    return `<button class="chip ${e === estadoElegido ? "chip--activo" : ""}" type="button" data-estado="${e}">${e} (${cuantos})</button>`;
+  }).join("");
+
+  // 4. La lista: dos coladores (estado y buscador) y la fotocopiadora
+  const buscado = limpiar(document.getElementById("buscador-pedidos").value.trim());
+  const lista = pedidos
+    .filter((p) => estadoElegido === "Todos" || p.estado === estadoElegido)
+    .filter((p) => limpiar(`${p.pedido_id} ${p.lineas.map((l) => l.producto).join(" ")} ${p.cliente} ${p.celular}`).includes(buscado));
+
+  document.getElementById("estado-pedidos").textContent = pedidos.length
+    ? `${lista.length} pedido${lista.length === 1 ? "" : "s"} · toca uno para atenderlo`
+    : "Todavía no hay pedidos. Aparecen aquí cuando una clienta toca \"Pedir por WhatsApp\".";
+  document.getElementById("lista-pedidos").innerHTML = lista.map(pedidoHTML).join("");
+}
+
+function pedidoHTML(p) {
+  const fecha = new Date(p.fecha).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  // Link para escribirle a la clienta (si tiene celular de 9 dígitos, le ponemos el +51)
+  const numero = String(p.celular || "").replace(/\D/g, "");
+  const wa = numero ? `https://wa.me/${numero.length === 9 ? "51" + numero : numero}?text=${encodeURIComponent(`Hola, te escribo de Sileliz.mas por tu pedido ${p.pedido_id}.`)}` : "";
+  // Título: si es 1 prenda, su nombre; si son varias, "3 prendas"
+  const prendas = p.lineas.reduce((s, l) => s + l.cantidad, 0);
+  const l0 = p.lineas[0];
+  const titulo = p.lineas.length === 1 && prendas === 1
+    ? `${esc(l0.producto)} · ${esc(l0.talla)}${l0.color ? " · " + esc(l0.color) : ""}`
+    : `🛒 ${prendas} prendas`;
+  // La "boleta": una línea por prenda
+  const boleta = p.lineas.map((l) => `
+    <li><span>${l.cantidad} × ${esc(l.producto)} · ${esc(l.talla)}${l.color ? " · " + esc(l.color) : ""}</span>
+        <b>S/ ${(Number(l.precio || 0) * l.cantidad).toFixed(2)}</b></li>`).join("");
+
+  return `
+    <details class="item pedido pedido--${limpiar(p.estado)}">
+      <summary>
+        <span class="pedido__estado">${esc(p.estado)}</span>
+        <span class="item__texto">
+          <p class="item__nombre">${titulo}</p>
+          <p class="item__datos">${esc(p.pedido_id)} · ${fecha} · S/ ${p.total.toFixed(2)}${p.cliente ? " · " + esc(p.cliente) : ""}</p>
+        </span>
+      </summary>
+
+      <form class="editar" data-pedido="${esc(p.pedido_id)}">
+        <ul class="boleta">${boleta}
+          <li class="boleta__total"><span>Total</span><b>S/ ${p.total.toFixed(2)}</b></li>
+        </ul>
+        <div class="campos">
+          <label class="campo">Estado
+            <select name="estado">
+              ${ESTADOS.map((e) => `<option ${e === p.estado ? "selected" : ""}>${e}</option>`).join("")}
+            </select>
+          </label>
+          <label class="campo">Celular
+            <input name="celular" type="tel" inputmode="tel" value="${esc(p.celular)}" placeholder="9 dígitos">
+          </label>
+          <label class="campo campo--ancho">Clienta
+            <input name="cliente" type="text" value="${esc(p.cliente)}" placeholder="Nombre de la clienta">
+          </label>
+          <label class="campo campo--ancho">Notas
+            <input name="notas" type="text" value="${esc(p.notas)}" placeholder="Ej: recoge el sábado, pagó por Yape">
+          </label>
+        </div>
+        <p class="pedido__ayuda">Al marcar <b>Pagado</b> se descuentan del stock las prendas de este pedido. Si luego lo <b>Cancelas</b>, se devuelve.</p>
+        <div class="botones">
+          <button class="btn-principal" type="submit">Guardar</button>
+          ${wa ? `<a class="btn-secundario" href="${wa}" target="_blank" rel="noopener">💬 Escribirle</a>` : ""}
+        </div>
+        <p class="guardado"></p>
+      </form>
+    </details>`;
+}
+
+document.getElementById("estados").addEventListener("click", (evento) => {
+  const chip = evento.target.closest("[data-estado]");
+  if (!chip) return;
+  estadoElegido = chip.dataset.estado;
+  dibujarPedidos();
+});
+document.getElementById("buscador-pedidos").addEventListener("input", dibujarPedidos);
+document.getElementById("recargar-pedidos").addEventListener("click", cargarPedidos);
+
+// Guardar un pedido: mandamos solo lo que se puede cambiar
+document.getElementById("lista-pedidos").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const form = evento.target;
+  const f = form.elements;
+  const mensaje = form.querySelector(".guardado");
+  const boton = form.querySelector("button[type=submit]");
+  const cambios = {
+    estado: f.estado.value,
+    cliente: f.cliente.value.trim(),
+    celular: f.celular.value.trim(),
+    notas: f.notas.value.trim(),
+  };
+
+  boton.disabled = true;
+  mensaje.className = "guardado";
+  mensaje.textContent = "Guardando…";
+  const r = await enviar({ accion: "actualizarPedido", pedido_id: form.dataset.pedido, cambios });
+  boton.disabled = false;
+
+  if (!r.ok) {
+    mensaje.className = "guardado guardado--error";
+    mensaje.textContent = r.error || "No se pudo guardar.";
+    return;
+  }
+  // Volvemos a traer todo: así el stock y los números quedan al día
+  await cargarPedidos();
+  const nuevo = document.querySelector(`form[data-pedido="${form.dataset.pedido}"]`);
+  if (nuevo) {
+    nuevo.closest(".pedido").open = true;
+    nuevo.querySelector(".guardado").className = "guardado guardado--ok";
+    nuevo.querySelector(".guardado").textContent = "✓ Pedido guardado.";
+  }
+  // Si pasó a Pagado o Cancelado cambió el stock: refrescamos los productos por detrás
+  if (cambios.estado === "Pagado" || cambios.estado === "Cancelado") {
+    fetch(URL_API).then((x) => x.json()).then((lista) => { productos = lista; dibujarLista(); });
+  }
 });

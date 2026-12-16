@@ -166,3 +166,154 @@
   cursor: pointer;
 }
 .btn-instalar[hidden] { display: none; }
+
+/* Título: "Panel administrativo" grande y el nombre de la tienda debajo */
+.panel-cabecera h1 { font-size: 18px; line-height: 1.2; }
+.panel-tienda { display: block; font-size: 12px; font-weight: 400; color: var(--color-gris); }
+
+/* ----- Tablero (resumen) ----- */
+.tablero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));   /* se acomodan solas: 2, 3 o 5 por fila */
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.tablero__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  font: inherit;
+  text-align: left;
+  border: 2px solid transparent;
+  border-radius: var(--radio-tarjeta);
+  background: var(--color-blanco);
+  box-shadow: var(--sombra-tarjeta);
+  color: var(--color-texto);
+  cursor: pointer;
+}
+.tablero__item--activo { border-color: var(--color-texto); }
+.tablero__numero { font-size: 20px; font-weight: 700; }
+.tablero__texto  { font-size: 12px; color: var(--color-gris); }
+
+/* ===== Editar todo: tallas/colores, fotos y botones ===== */
+.variantes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.variante {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 70px 36px;   /* talla | color | stock | ✕ */
+  gap: 6px;
+}
+.variante input {
+  font: inherit; font-size: 16px;
+  padding: 8px;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-foto);
+  width: 100%;
+  min-width: 0;
+}
+.variante__quitar, .foto-mini__quitar {
+  border: none;
+  border-radius: var(--radio-chip);
+  background: var(--color-foto);
+  color: var(--color-gris);
+  font: inherit; font-size: 14px;
+  cursor: pointer;
+}
+.btn-agregar-fila { margin: 8px 0 0; display: inline-block; }
+
+.fotos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.foto-mini {
+  position: relative;
+  width: 72px; height: 72px;
+  border-radius: var(--radio-foto);
+  background: var(--color-foto) center / cover;
+}
+.foto-mini--principal { outline: 2px solid var(--color-texto); outline-offset: 2px; }
+.foto-mini__quitar {
+  position: absolute; top: 4px; right: 4px;
+  width: 24px; height: 24px;
+  background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 12px;
+}
+
+.botones { display: flex; gap: 8px; align-items: stretch; }
+.botones .btn-principal { flex: 1; }
+.btn-secundario {
+  margin-top: 12px;
+  padding: 12px 16px;
+  font: inherit; font-weight: 700;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-chip);
+  background: var(--color-blanco);
+  color: var(--color-texto);
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ===== Pestañas Productos | Pedidos ===== */
+.pestanas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: var(--radio-chip);
+  background: var(--color-foto);
+}
+.pestana {
+  padding: 10px;
+  font: inherit; font-weight: 700; font-size: 14px;
+  border: none;
+  border-radius: var(--radio-chip);
+  background: transparent;
+  color: var(--color-gris);
+  cursor: pointer;
+}
+.pestana--activa { background: var(--color-blanco); color: var(--color-texto); box-shadow: var(--sombra-tarjeta); }
+.pestana__globo {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--radio-chip);
+  background: var(--color-primario);
+  color: #fff;
+  font-size: 12px;
+}
+.pestana__globo[hidden] { display: none; }
+
+/* ===== Pedidos ===== */
+.tablero__item--fijo { cursor: default; }
+.tablero__item--fijo .tablero__numero { font-size: 17px; white-space: nowrap; }
+#vista-pedidos .chips { margin: 0 0 12px; }
+.pedido__estado {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radio-chip);
+  font-size: 11px; font-weight: 700;
+  background: var(--color-foto);
+  color: var(--color-texto);
+}
+.pedido--nuevo     .pedido__estado { background: var(--color-primario); color: #fff; }
+.pedido--pagado    .pedido__estado { background: #f5b301; color: #111; }
+.pedido--entregado .pedido__estado { background: #1a8a3a; color: #fff; }
+.pedido--cancelado .pedido__estado { background: var(--color-deshabilitado); color: #fff; }
+.pedido--cancelado .item__nombre { text-decoration: line-through; color: var(--color-gris); }
+.campo select {
+  font: inherit; font-size: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-foto);
+  background: var(--color-blanco);
+}
+.pedido__ayuda { margin: 10px 0 0; font-size: 12px; color: var(--color-gris); }
+
+/* La "boleta" del pedido: una línea por prenda + total */
+.boleta { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; }
+.boleta li {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-borde);
+}
+.boleta__total { font-size: 14px; border-bottom: none !important; }

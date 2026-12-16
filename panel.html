@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
-    <title>Panel | Sileliz.mas</title>
+    <title>Panel administrativo | Sileliz.mas</title>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -12,7 +12,7 @@
     <link rel="icon" href="img/icono-192.png">
     <!-- iPhone no lee el manifest para el ícono: necesita esta línea -->
     <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-    <meta name="apple-mobile-web-app-title" content="Panel Sileliz">
+    <meta name="apple-mobile-web-app-title" content="Admin Sileliz">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -25,7 +25,7 @@
 </head>
 <body>
     <header class="panel-cabecera">
-        <h1>Panel · Sileliz.mas</h1>
+        <h1>Panel administrativo <span class="panel-tienda">Sileliz.mas</span></h1>
         <!-- Solo aparece si el celular permite instalar (Android / Chrome) -->
         <button id="instalar" class="btn-instalar" type="button" hidden>📲 Instalar</button>
     </header>
@@ -42,6 +42,13 @@
 
     <!-- 2. El panel: se ve cuando la clave es correcta -->
     <section id="panel" class="panel-caja" hidden>
+        <!-- Pestañas: como las de un cuaderno. Una muestra productos, la otra pedidos -->
+        <nav class="pestanas" role="tablist">
+            <button class="pestana pestana--activa" type="button" data-vista="productos">📦 Productos</button>
+            <button class="pestana" type="button" data-vista="pedidos">🧾 Pedidos <span id="pedidos-nuevos" class="pestana__globo" hidden></span></button>
+        </nav>
+
+        <div id="vista-productos">
         <!-- Agregar producto: otra "cajita" <details> que se abre al tocarla -->
         <details id="agregar" class="item item--agregar">
             <summary><span class="item__mas">+</span> <span class="item__nombre">Agregar producto nuevo</span></summary>
@@ -88,10 +95,24 @@
             </form>
         </details>
 
+        <!-- Tablero: el resumen de la tienda. Cada tarjetita filtra la lista -->
+        <div id="tablero" class="tablero"></div>
+
         <input id="buscador-panel" class="buscador" type="search" placeholder="Buscar producto...">
         <p id="estado" class="contador">Cargando productos…</p>
         <div id="lista"></div>
         <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
+        </div>
+
+        <!-- PEDIDOS (mini-CRM): cada vez que una clienta toca "Pedir por WhatsApp" se anota aquí -->
+        <div id="vista-pedidos" hidden>
+            <div id="resumen-pedidos" class="tablero"></div>
+            <div id="estados" class="chips"></div>
+            <input id="buscador-pedidos" class="buscador" type="search" placeholder="Buscar por código, producto o clienta...">
+            <p id="estado-pedidos" class="contador">Cargando pedidos…</p>
+            <div id="lista-pedidos"></div>
+            <button id="recargar-pedidos" class="btn-texto" type="button">↻ Actualizar pedidos</button>
+        </div>
         <button id="salir" class="btn-texto" type="button">Salir del panel</button>
     </section>
 

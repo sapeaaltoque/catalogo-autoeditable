@@ -57,10 +57,33 @@
             <button id="detalle-cerrar" class="detalle__cerrar" aria-label="Cerrar">&times;</button>
             <div id="detalle-cuerpo" class="detalle__cuerpo"></div>
             <div class="detalle__pie">
+                <!-- Dos caminos: juntar varias prendas en el carrito, o pedir solo esta al toque -->
+                <button id="btn-agregar" class="btn-agregar" type="button">🛒 Agregar al carrito</button>
                 <a id="btn-whatsapp" class="btn-whatsapp" target="_blank" rel="noopener">Pedir por WhatsApp</a>
             </div>
         </div>
     </dialog>
+
+    <!-- CARRITO: botón flotante (aparece cuando hay algo) + su ventana -->
+    <button id="ver-carrito" class="carrito-flotante" type="button" hidden aria-label="Ver carrito">
+        🛒 <span id="carrito-cuenta" class="carrito-flotante__globo">0</span>
+    </button>
+    <dialog id="carrito" class="detalle carrito">
+        <div class="detalle__caja">
+            <button id="carrito-cerrar" class="detalle__cerrar" aria-label="Cerrar">&times;</button>
+            <div class="carrito__cuerpo">
+                <h2>Tu carrito</h2>
+                <div id="carrito-lista"></div>
+                <p id="carrito-total" class="carrito__total"></p>
+                <p class="carrito__nota">Se envía como un solo mensaje. La tienda te confirma disponibilidad y forma de pago.</p>
+            </div>
+            <div class="detalle__pie">
+                <a id="btn-enviar-carrito" class="btn-whatsapp" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
+            </div>
+        </div>
+    </dialog>
+    <!-- Avisito que aparece y se va solo ("✓ Agregado al carrito") -->
+    <p id="aviso" class="aviso-flotante" role="status"></p>
 
     <footer>
         <p>&copy; 2026 Sileliz.mas. Todos los derechos reservados.</p>
