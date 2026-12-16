@@ -35,6 +35,11 @@ fetch(URL_API)
 function dibujarChips() {
   const categorias = ["Todo", ...new Set(todosLosProductos.map((p) => p.categoria))];
 
+  // El menú desplegable usa la MISMA lista de categorías que los chips
+  document.getElementById("selector-categoria").innerHTML = categorias
+    .map((c) => `<option value="${c}">${c}</option>`)
+    .join("");
+
   const chips = document.getElementById("chips");
   chips.innerHTML = categorias
     .map((c) => `<button class="chip" data-categoria="${c}">${c}</button>`)
@@ -56,6 +61,16 @@ document.getElementById("buscador").addEventListener("input", (evento) => {
   textoBuscado = evento.target.value;
   cuantos = DE_A;
   actualizarVitrina();
+});
+
+// Menú desplegable: "change" se dispara cuando eligen otra opción.
+// Hace lo mismo que tocar un chip (chips y menú siempre van sincronizados).
+document.getElementById("selector-categoria").addEventListener("change", (evento) => {
+  categoriaElegida = evento.target.value;
+  cuantos = DE_A;
+  actualizarVitrina();
+  // que vea los resultados desde el primero
+  document.getElementById("catalogo").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 // Botón "Ver más": suma 12 más y vuelve a dibujar
@@ -85,6 +100,9 @@ function actualizarVitrina() {
 
   // 3c. Fila del banco: Ofertas, luego Nuevos, luego el resto
   lista.sort((a, b) => prioridad(a) - prioridad(b));
+
+  // 3c-bis. El menú desplegable muestra la misma categoría que el chip prendido
+  document.getElementById("selector-categoria").value = categoriaElegida;
 
   // 3d. Prender el chip elegido y apagar los demás
   document.querySelectorAll(".chip").forEach((chip) => {
@@ -282,15 +300,17 @@ function dibujarDetalle() {
 
   document.getElementById("detalle-cuerpo").innerHTML = `
     <div class="foto">${fotoHTML(p, 800)}</div>
-    <h2>${p.nombre}</h2>
-    ${precioHTML}
-    ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
-    ${variantes.length ? `
-      <p class="opcion-titulo">Talla</p>
-      <div class="opciones">${tallasHTML}</div>
-      <p class="opcion-titulo">Color</p>
-      <div class="opciones">${coloresHTML}</div>
-      ${stockHTML}` : `<p class="stock">Consulta tallas y colores por WhatsApp.</p>`}
+    <div class="detalle__info">
+      <h2>${p.nombre}</h2>
+      ${precioHTML}
+      ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
+      ${variantes.length ? `
+        <p class="opcion-titulo">Talla</p>
+        <div class="opciones">${tallasHTML}</div>
+        <p class="opcion-titulo">Color</p>
+        <div class="opciones">${coloresHTML}</div>
+        ${stockHTML}` : `<p class="stock">Consulta tallas y colores por WhatsApp.</p>`}
+    </div>
   `;
 
   actualizarBotonWhatsApp(elegida, variantes.length > 0);

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sileliz.mas | Catálogo</title>
+    <link rel="icon" href="img/favicon-sileliz.png">
 
     <!-- 1. Letra Inter (la de Figma), desde Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,12 +19,28 @@
 </head>
 <body>
     <header>
-        <h1>Sileliz.mas</h1>
+        <!-- Cabecera en 3 columnas: logo | nombre | (vacío, para que el nombre quede al centro) -->
+        <div class="cabecera">
+            <img class="logo" src="img/logo-sileliz.png" alt="" width="290" height="240">
+            <h1 class="marca">
+                Sileliz.mas
+                <span class="eslogan">Más que una talla</span>
+            </h1>
+        </div>
 
     </header>
-    <!-- Barra de filtros: buscador + chips de categoría (los chips los dibuja app.js) -->
+    <!-- Barra "pegajosa": se queda arriba al bajar (position: sticky) -->
+    <div class="barra-fija">
+        <div class="barra-fija__dentro">
+            <input id="buscador" class="buscador" type="search" placeholder="Buscar producto..." aria-label="Buscar producto">
+            <!-- Menú desplegable de categorías (<select> ya viene con el navegador;
+                 en el celular abre la ruedita/lista nativa del teléfono) -->
+            <select id="selector-categoria" class="btn-categoria" aria-label="Categoría"></select>
+        </div>
+    </div>
+
+    <!-- Chips de categoría (los dibuja app.js) + contador -->
     <section class="filtros">
-        <input id="buscador" class="buscador" type="search" placeholder="Buscar producto..." aria-label="Buscar producto">
         <nav id="chips" class="chips" aria-label="Categorías"></nav>
         <p id="contador" class="contador"></p>
     </section>

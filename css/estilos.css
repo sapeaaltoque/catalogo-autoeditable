@@ -43,7 +43,7 @@ body {
 
 header {
   background: var(--color-blanco);
-  padding: 16px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--color-borde);
 }
 
@@ -52,10 +52,48 @@ header h1 {
   font-size: 20px;
 }
 
+/* Cabecera: 3 columnas → logo | nombre | espacio vacío del mismo ancho.
+   Así el nombre queda justo al centro de la pantalla. */
+.cabecera {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  align-items: center;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.logo {
+  display: block;
+  width: 64px;
+  height: auto;                         /* el alto se calcula solo, sin deformar */
+}
+header .marca {
+  text-align: center;
+  font-size: 26px;                      /* el nombre en grande */
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+.eslogan {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 2px;
+  text-transform: uppercase;            /* MÁS QUE UNA TALLA, como en el logo */
+  color: var(--color-gris);
+}
+@media (min-width: 960px) {             /* en PC, todo un poco más grande */
+  .cabecera { grid-template-columns: 88px 1fr 88px; }
+  .logo { width: 88px; }
+  header .marca { font-size: 36px; }
+  .eslogan { font-size: 12px; }
+}
+
 /* ===== 3. GRILLA RESPONSIVE =====
    --columnas es una "perilla": cada tamaño de pantalla la gira a otro número.
    Celular primero (2), luego tablet (3) y PC/laptop (4).                    */
 #catalogo {
+  scroll-margin-top: 72px;              /* al saltar aquí, que la barra fija no tape la 1.ª fila */
   --columnas: 2;
   display: grid;
   grid-template-columns: repeat(var(--columnas), 1fr);
@@ -107,6 +145,37 @@ header h1 {
   border-radius: inherit;               /* mismas esquinas que el hueco */
 }
 
+/* Efecto al pasar el mouse (solo PC).
+   @media (hover: hover) = "solo si este aparato tiene mouse".
+   En el celular no hay "pasar por encima", así que ahí no se aplica. */
+.tarjeta {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;   /* el cambio va suavecito, no de golpe */
+}
+.foto img { transition: transform 0.3s ease; }
+.foto { overflow: hidden; }             /* que la foto agrandada no se salga del cuadro */
+
+@media (hover: hover) {
+  .tarjeta:hover {
+    transform: scale(1.04);             /* la tarjeta entera (foto, nombre y precio) crece 4 % */
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);   /* y se "levanta" con una sombra */
+  }
+  .tarjeta:hover .foto img {
+    transform: scale(1.06);             /* la foto hace un zoom suave por dentro */
+  }
+
+  /* Lo mismo para los chips de categoría (y los de talla/color del detalle).
+     :not(:disabled) = menos las tallas agotadas, esas no se pueden elegir */
+  .chip:not(:disabled):hover {
+    transform: scale(1.08);
+    border-color: var(--color-texto);   /* el borde se oscurece: "estás aquí" */
+  }
+  .btn-categoria:hover,
+  .ver-mas:hover {
+    border-color: var(--color-texto);
+  }
+}
+.chip { transition: transform 0.15s ease, border-color 0.15s ease; }
+
 /* ===== 5. ETIQUETAS Y PRECIOS ===== */
 .etiqueta {
   position: absolute; top: 8px; left: 8px;
@@ -124,10 +193,45 @@ header h1 {
 .precio-antes  { color: var(--color-gris); font-weight: 400; font-size: 13px; }
 
 /* ===== 6. FILTROS: BUSCADOR + CHIPS ===== */
+/* Barra pegajosa: position sticky = "se pega" arriba cuando llegas a ella */
+.barra-fija {
+  position: sticky;
+  top: 0;
+  z-index: 10;                          /* por encima de las tarjetas */
+  background: var(--color-fondo);
+  border-bottom: 1px solid var(--color-borde);
+  padding: 10px 12px;
+}
+.barra-fija__dentro {
+  display: flex;
+  gap: 8px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.barra-fija .buscador { flex: 1; min-width: 0; }   /* el buscador toma el espacio que sobra */
+
+.btn-categoria {                        /* menú "Vestidos ▾": dice qué categoría está elegida */
+  flex-shrink: 0;
+  max-width: 42%;
+  padding: 0 32px 0 14px;               /* a la derecha deja sitio para la flechita */
+  appearance: none;                     /* quita el estilo "feo" del navegador... */
+  background: var(--color-blanco)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23111'/%3E%3C/svg%3E")
+    no-repeat right 14px center;        /* ...y pone nuestra flechita ▾ */
+  font: inherit; font-size: 13px; font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;              /* si el nombre es largo: "Ropa de ba…" */
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-chip);
+  color: var(--color-texto);
+  cursor: pointer;
+}
+
 .filtros {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 12px 12px 0;
+  padding: 0 12px;
 }
 
 .buscador {
@@ -183,11 +287,15 @@ header h1 {
 }
 
 @media (min-width: 640px) {
-  .filtros { padding: 16px 16px 0; }
+  .filtros { padding: 0 16px; }
+  .barra-fija { padding: 12px 16px; }
   .chips   { gap: 8px; }
   .chip    { padding: 6px 14px; }
 }
-@media (min-width: 960px) { .filtros { padding: 20px 20px 0; } }
+@media (min-width: 960px) {
+  .filtros { padding: 0 20px; }
+  .barra-fija { padding: 12px 20px; }
+}
 
 .ver-mas {                              /* botón "Ver más" debajo de la grilla */
   display: block;
@@ -279,6 +387,23 @@ header h1 {
 
 @media (min-width: 640px) {             /* tablet y PC: ventana centrada */
   .detalle { margin: auto; border-radius: var(--radio-hoja); }
+}
+
+@media (min-width: 960px) {             /* PC: foto a la izquierda, info a la derecha */
+  .detalle { max-width: 880px; }
+  .detalle__cuerpo {                    /* dos cajas lado a lado: .foto | .detalle__info */
+    display: grid;
+    grid-template-columns: 1fr 1fr;     /* dos columnas iguales */
+    column-gap: 28px;
+    align-items: start;
+    padding: 24px;
+  }
+  .detalle__cuerpo > .foto { margin: 0; }
+  .detalle__cuerpo h2 { font-size: 24px; margin-top: 8px; }
+  .detalle__pie {                       /* el botón verde, debajo de la info (columna derecha) */
+    padding: 0 24px 24px calc(50% + 14px);
+    border-top: none;
+  }
 }
 
 /* ===== 8. PIE ===== */
