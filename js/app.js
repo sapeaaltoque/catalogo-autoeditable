@@ -117,12 +117,36 @@ function mostrarProductos(lista) {
       // La tarjeta
       return `
         <article class="tarjeta" data-id="${p.id}">
-          <div class="foto">${etiqueta}</div>
+          <div class="foto">${fotoHTML(p, 400)}${etiqueta}</div>
           <h2>${p.nombre}</h2>
           ${precioHTML}
         </article>`;
     })
     .join("");
+}
+
+// ===== FOTOS (paso 6b) =====
+// En la hoja, foto_url guarda el link que copias de Cloudinary, por ejemplo:
+//   https://res.cloudinary.com/TU_CLOUD/image/upload/v123/sileliz/ZA01.jpg
+// Antes de "/upload/" metemos una "receta" para que Cloudinary la cocine:
+//   f_auto  → el mejor formato para ese celular (WebP/AVIF, más liviano)
+//   q_auto  → baja la calidad lo justo, sin que se note
+//   c_fill,ar_1:1 → la recorta cuadrada, como el hueco de la tarjeta
+//   w_400   → 400 px de ancho (la tarjeta es chica; el detalle pide 800)
+function urlFoto(p, ancho) {
+  if (!p.foto_url) return "";
+  return String(p.foto_url).replace(
+    "/upload/",
+    `/upload/f_auto,q_auto,c_fill,ar_1:1,w_${ancho}/`
+  );
+}
+
+// Si hay foto, devuelve la etiqueta <img>; si no, nada (queda el hueco gris)
+function fotoHTML(p, ancho) {
+  const url = urlFoto(p, ancho);
+  if (!url) return "";
+  // loading="lazy": la foto se descarga recién cuando la clienta llega a ella
+  return `<img src="${url}" alt="${p.nombre}" loading="lazy">`;
 }
 
 // Precio que paga la clienta: el de oferta si hay, si no el normal.
@@ -238,7 +262,7 @@ function dibujarDetalle() {
     : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
 
   document.getElementById("detalle-cuerpo").innerHTML = `
-    <div class="foto"></div>
+    <div class="foto">${fotoHTML(p, 800)}</div>
     <h2>${p.nombre}</h2>
     ${precioHTML}
     ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
