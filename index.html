@@ -3,8 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- ✏️ CAMBIAR por tienda: es lo que se ve al compartir el link por WhatsApp -->
     <title>Sileliz.mas | Catálogo</title>
-    <link rel="icon" href="img/favicon-sileliz.png">
+
+    <!-- La ficha de la tienda: va PRIMERO para pintar sus colores antes de dibujar -->
+    <script src="js/config.js?v=3"></script>
 
     <!-- 1. Letra Inter (la de Figma), desde Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,21 +15,20 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- 2. Estilos base de SapeaAlToque (iguales para todas las tiendas) -->
-    <!-- ?v=2: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=3: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=2">
+    <link rel="stylesheet" href="css/estilos.css?v=3">
 
-    <!-- 3. Tema de la tienda: va AL FINAL para que sus colores ganen -->
-    <link rel="stylesheet" href="css/tema-sileliz.css?v=2">
 </head>
 <body>
     <header>
         <!-- Cabecera en 3 columnas: logo | nombre | (vacío, para que el nombre quede al centro) -->
         <div class="cabecera">
-            <img class="logo" src="img/logo-sileliz.png" alt="" width="290" height="240">
+            <!-- Logo, nombre y eslogan los pone app.js desde config.js -->
+            <img class="logo" src="" alt="" width="290" height="240">
             <h1 class="marca">
-                Sileliz.mas
-                <span class="eslogan">Más que una talla</span>
+                <span class="marca__nombre"></span>
+                <span class="eslogan"></span>
             </h1>
         </div>
 
@@ -96,8 +98,8 @@
     <p id="aviso" class="aviso-flotante" role="status"></p>
 
     <footer>
-        <p>&copy; 2026 Sileliz.mas. Todos los derechos reservados.</p>
+        <p>&copy; <span id="pie-anio"></span> <span class="pie-tienda"></span>. Todos los derechos reservados.</p>
     </footer>
-    <script src="js/app.js?v=2"></script>
+    <script src="js/app.js?v=3"></script>
 </body>
 </html>

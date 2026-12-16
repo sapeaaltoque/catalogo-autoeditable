@@ -1,9 +1,16 @@
-const URL_API =
-  "https://script.google.com/macros/s/AKfycby79s_xxL0QGs5UiMLm-jyk1sxvkCnhnXxY0fYnv4vW1S5jKHCI6-AU10g_dqAti1fq/exec";
+// Todo lo de la tienda viene de js/config.js (la "ficha")
+const URL_API = CONFIG.urlApi;
+const WHATSAPP = CONFIG.whatsapp;
+const TIENDA = CONFIG.nombre;
 
-// WhatsApp de la tienda: 51 (Perú) + el número, sin espacios ni "+"
-const WHATSAPP = "51953137318";
-const TIENDA = "Sileliz.mas";
+// La cabecera y el pie con los datos de la ficha
+document.title = `${CONFIG.nombre} | Catálogo`;
+document.querySelector(".logo").src = CONFIG.logo;
+document.querySelector(".logo").alt = `Logo de ${CONFIG.nombre}`;
+document.querySelector(".marca__nombre").textContent = CONFIG.nombre;
+document.querySelector(".eslogan").textContent = CONFIG.eslogan;
+document.getElementById("pie-anio").textContent = new Date().getFullYear();
+document.querySelector(".pie-tienda").textContent = CONFIG.nombre;
 
 // ===== 0. LA "MEMORIA" DEL CATÁLOGO =====
 // Aquí guardamos lo que llegó de la hoja y lo que la clienta eligió.
@@ -272,7 +279,7 @@ function abrirDetalle(id) {
 
   // Código de pedido para este intento (ej: S-K3J9Q). Va en el mensaje y en
   // la pestaña Pedidos, así la dueña sabe qué mensaje es de qué pedido.
-  codigoPedido = "S-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+  codigoPedido = CONFIG.prefijoPedido + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
 
   dibujarDetalle();
   ventana.showModal();
@@ -448,7 +455,7 @@ function sinRepetir(lista) {
 //  3. Nombre, foto y precio NO se guardan: se buscan al dibujar, así
 //     siempre salen los de hoy (si la dueña cambió el precio, se ve el nuevo).
 // =====================================================================
-const BOLSILLO_CARRITO = "sapeaaltoque-carrito";
+const BOLSILLO_CARRITO = `sapeaaltoque-carrito-${CONFIG.id}`;   // uno por tienda
 let carrito = JSON.parse(localStorage.getItem(BOLSILLO_CARRITO) || "[]");
 let codigoCarrito = "";
 
@@ -510,7 +517,7 @@ const ventanaCarrito = document.getElementById("carrito");
 document.getElementById("ver-carrito").addEventListener("click", () => {
   revisarCarrito();
   // Un código nuevo por cada vez que abre el carrito (ej: S-K3J9Q)
-  codigoCarrito = "S-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+  codigoCarrito = CONFIG.prefijoPedido + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
   dibujarCarrito();
   ventanaCarrito.showModal();
 });

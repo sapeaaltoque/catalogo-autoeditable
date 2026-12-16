@@ -79,7 +79,7 @@ function doPost(e) {
       case "crearProducto":
         return responder({ ok: true, id: crearProducto(sobre) });
       case "firmarSubida":
-        return responder(firmarSubida(sobre.id));
+        return responder(firmarSubida(sobre.id, sobre.carpeta));
       case "listarCostos":
         return responder({ ok: true, costos: listarCostos() });
       case "listarPedidos":
@@ -220,7 +220,7 @@ function crearProducto(sobre) {
 // La foto viaja directo del celular a Cloudinary, pero con un "ticket sellado".
 // El sello (signature) se hace con el API Secret, que vive escondido en las
 // Propiedades del script. Sin sello válido, Cloudinary rechaza la subida.
-function firmarSubida(nombreFoto) {
+function firmarSubida(nombreFoto, carpeta) {
   const props = PropertiesService.getScriptProperties();
   const apiKey = props.getProperty("CLOUDINARY_KEY");
   const secreto = props.getProperty("CLOUDINARY_SECRET");
@@ -232,7 +232,8 @@ function firmarSubida(nombreFoto) {
 
   // Lo que vamos a sellar, en orden alfabético (así lo pide Cloudinary)
   const datos = {
-    folder: "sileliz",
+    // La carpeta viene de config.js de la tienda (ej: "sileliz"); solo letras, números y guiones
+    folder: String(carpeta || "tienda").toLowerCase().replace(/[^a-z0-9_-]/g, "") || "tienda",
     invalidate: "true",              // si reemplaza una foto, borra la copia vieja
     public_id: publicId,
     timestamp: String(Math.floor(Date.now() / 1000)),
@@ -284,7 +285,7 @@ function filasDe(hoja, nombreColumna, valor) {
 // PÚBLICO (sin clave): por eso revisamos todo y cortamos los textos largos.
 // NO toca el stock: muchas clientas solo preguntan. El stock baja recién en "Pagado".
 function registrarPedido(p) {
-  if (!p || !/^S-[A-Z0-9]{4,10}$/.test(String(p.pedido_id))) throw new Error("Pedido inválido");
+  if (!p || !/^[A-Z]{1,3}-[A-Z0-9]{4,10}$/.test(String(p.pedido_id))) throw new Error("Pedido inválido");
   // Pedido viejo (1 prenda) o del carrito (lista "items")
   const items = Array.isArray(p.items) ? p.items : [p];
   if (items.length === 0 || items.length > 20) throw new Error("Pedido inválido");

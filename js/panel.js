@@ -1,11 +1,13 @@
 // ===== PANEL DE LA DUEÑA (paso 6c, parte 1) =====
 // Misma URL que el catálogo: con GET lee, con POST guarda.
-const URL_API =
-  "https://script.google.com/macros/s/AKfycby79s_xxL0QGs5UiMLm-jyk1sxvkCnhnXxY0fYnv4vW1S5jKHCI6-AU10g_dqAti1fq/exec";
+// La URL, el nombre y Cloudinary vienen de js/config.js (la "ficha" de la tienda)
+const URL_API = CONFIG.urlApi;
+document.title = `Panel administrativo | ${CONFIG.nombre}`;
+document.querySelector(".panel-tienda").textContent = CONFIG.nombre;
 
 // La clave se guarda en el "bolsillo" del navegador (localStorage)
 // para no pedirla cada vez. "Salir del panel" la borra.
-const BOLSILLO = "sapeaaltoque-clave";
+const BOLSILLO = `sapeaaltoque-clave-${CONFIG.id}`;   // una por tienda
 
 let productos = [];   // TODOS, también los ocultos (el panel sí los ve)
 
@@ -72,7 +74,7 @@ async function abrirPanel() {
   productos = await r.json();
   // El costo NO viene en la lista pública: lo pedimos aparte, con la clave
   const c = await enviar({ accion: "listarCostos" });
-  if (c.ok) productos.forEach((p) => { p.costo = c.costos[p.id] ?? ""; });
+  if (c.ok && c.costos) productos.forEach((p) => { p.costo = c.costos[p.id] ?? ""; });
   dibujarLista();
   cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
 
@@ -291,7 +293,7 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
     const nombre = form.elements.nombre.value;
     if (navigator.share) {
       // En el celular abre el menú de compartir del teléfono (WhatsApp, Instagram…)
-      navigator.share({ title: nombre, text: `Mira ${nombre} en Sileliz.mas 👗`, url: link }).catch(() => {});
+      navigator.share({ title: nombre, text: `Mira ${nombre} en ${CONFIG.nombre} 👗`, url: link }).catch(() => {});
     } else {
       await navigator.clipboard.writeText(link);       // en la PC: lo copia
       const msg = form.querySelector(".guardado");
@@ -390,7 +392,7 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
 //         2) pedir el "ticket sellado" y subir la foto a Cloudinary como ZA07
 //         3) guardar el link de la foto en la fila
 // =====================================================================
-const CLOUD_NAME = "flgsvzzd";
+const CLOUD_NAME = CONFIG.cloudinary.cloud;
 const formAgregar = document.getElementById("form-agregar");
 
 // Vista previa: apenas elige la foto, se ve en el cuadro
@@ -471,7 +473,7 @@ formAgregar.addEventListener("submit", async (evento) => {
 // ===== Subir una foto a Cloudinary (la usan "Agregar" y "Cambiar foto") =====
 async function subirFoto(archivo, id) {
   // a) Pedimos el ticket sellado al Apps Script (pide la clave)
-  const ticket = await enviar({ accion: "firmarSubida", id });
+  const ticket = await enviar({ accion: "firmarSubida", id, carpeta: CONFIG.cloudinary.carpeta });
   if (!ticket.ok) return { ok: false, error: ticket.error };
 
   // b) Achicamos la foto: las del celular pesan 3-8 MB, con datos móviles demora
@@ -703,9 +705,9 @@ function pedidoHTML(p) {
   const esSeparado = p.estado === "Separado";
   // Si está separado, el mensaje ya trae el recordatorio del saldo
   const textoWa = esSeparado
-    ? `Hola${p.cliente ? " " + p.cliente : ""} 👋 Te escribimos de Sileliz.mas. Tu separado ${p.pedido_id} te espera` +
+    ? `Hola${p.cliente ? " " + p.cliente : ""} 👋 Te escribimos de ${CONFIG.nombre}. Tu separado ${p.pedido_id} te espera` +
       `${sep.limite ? " hasta el " + sep.cuando : ""}. Adelanto: S/ ${sep.adelanto.toFixed(2)} · Saldo por pagar: S/ ${sep.saldo.toFixed(2)}.`
-    : `Hola, te escribo de Sileliz.mas por tu pedido ${p.pedido_id}.`;
+    : `Hola, te escribo de ${CONFIG.nombre} por tu pedido ${p.pedido_id}.`;
   const wa = numero ? `https://wa.me/${numero.length === 9 ? "51" + numero : numero}?text=${encodeURIComponent(textoWa)}` : "";
   // Valores por defecto al separar: la MITAD del total y 7 días de plazo
   const enUnaSemana = new Date(); enUnaSemana.setDate(enUnaSemana.getDate() + 7);
