@@ -9,6 +9,10 @@ const BOLSILLO = "sapeaaltoque-clave";
 
 let productos = [];   // TODOS, también los ocultos (el panel sí los ve)
 
+// Páginas: como un libro, mostramos 10 productos por "hoja"
+const POR_PAGINA = 10;
+let pagina = 1;
+
 // ===== 1. ¿Ya tiene clave guardada? =====
 if (localStorage.getItem(BOLSILLO)) {
   abrirPanel();
@@ -63,9 +67,27 @@ async function abrirPanel() {
   const r = await fetch(URL_API);
   productos = await r.json();
   dibujarLista();
+
+  // Las categorías que ya existen, como sugerencias del formulario "Agregar"
+  const categorias = [...new Set(productos.map((p) => p.categoria))].sort();
+  document.getElementById("categorias").innerHTML =
+    categorias.map((c) => `<option value="${c}">`).join("");
 }
 
-document.getElementById("buscador-panel").addEventListener("input", dibujarLista);
+// Al buscar, volvemos a la página 1 (si no, podrías quedar en una página vacía)
+document.getElementById("buscador-panel").addEventListener("input", () => {
+  pagina = 1;
+  dibujarLista();
+});
+
+// Botones Anterior / Siguiente: un solo "portero" para los dos
+document.getElementById("paginas").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-ir]");
+  if (!boton || boton.disabled) return;
+  pagina += Number(boton.dataset.ir);      // -1 = Anterior, +1 = Siguiente
+  dibujarLista();
+  document.getElementById("buscador-panel").scrollIntoView({ behavior: "smooth" });
+});
 
 function limpiar(texto) {
   return String(texto).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -77,11 +99,25 @@ function dibujarLista() {
     (p) => limpiar(p.nombre).includes(buscado) || limpiar(p.id).includes(buscado)
   );
 
+  // ¿Cuántas páginas salen? Math.ceil redondea hacia arriba: 142 / 10 = 14.2 → 15
+  const totalPaginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
+  pagina = Math.min(Math.max(pagina, 1), totalPaginas);   // que no se pase de los bordes
+
+  // slice = "cortar un pedazo": de la posición inicio hasta fin (sin incluir fin)
+  //   página 1 → slice(0, 10) · página 2 → slice(10, 20) · ...
+  const inicio = (pagina - 1) * POR_PAGINA;
+  const pedazo = lista.slice(inicio, inicio + POR_PAGINA);
+
   document.getElementById("estado").textContent =
     `${lista.length} de ${productos.length} productos · toca uno para editarlo`;
 
-  // map = fotocopiadora: un <details> por producto
-  document.getElementById("lista").innerHTML = lista.map(itemHTML).join("");
+  // map = fotocopiadora: un <details> por producto (solo los de esta página)
+  document.getElementById("lista").innerHTML = pedazo.map(itemHTML).join("");
+
+  document.getElementById("paginas").innerHTML = `
+    <button class="pagina-btn" data-ir="-1" ${pagina === 1 ? "disabled" : ""}>← Anterior</button>
+    <span>Página ${pagina} de ${totalPaginas}</span>
+    <button class="pagina-btn" data-ir="1" ${pagina === totalPaginas ? "disabled" : ""}>Siguiente →</button>`;
 }
 
 // ===== 5. Cómo se ve cada producto =====
@@ -127,6 +163,10 @@ function itemHTML(p) {
 
         ${stocks ? `<p class="subtitulo">Stock por talla</p><div class="stocks">${stocks}</div>` : ""}
 
+        <label class="cambiar-foto">${p.foto_url ? "Cambiar foto" : "Agregar foto"}
+          <input name="foto" type="file" accept="image/*">
+        </label>
+
         <button class="btn-principal" type="submit">Guardar</button>
         <p class="guardado"></p>
       </form>
@@ -162,9 +202,21 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     return;
   }
 
-  // 6c. Mandamos el sobre
+  // 6c. Mandamos el sobre (si eligió foto nueva, primero la subimos)
   boton.disabled = true;
   mensaje.className = "guardado";
+  const archivo = form.elements.foto.files[0];
+  if (archivo) {
+    mensaje.textContent = "Subiendo foto…";
+    const subida = await subirFoto(archivo, id);
+    if (!subida.ok) {
+      boton.disabled = false;
+      mensaje.className = "guardado guardado--error";
+      mensaje.textContent = subida.error;
+      return;
+    }
+    cambios.foto_url = subida.url;
+  }
   mensaje.textContent = "Guardando…";
   const r = await enviar({ accion: "guardarProducto", id, producto: cambios, variantes });
   boton.disabled = false;
@@ -191,3 +243,129 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     }
   }
 });
+
+// =====================================================================
+// ===== PARTE 2: AGREGAR PRODUCTO CON FOTO =====
+// Receta: 1) crear la fila → el script nos da el id (ej. ZA07)
+//         2) pedir el "ticket sellado" y subir la foto a Cloudinary como ZA07
+//         3) guardar el link de la foto en la fila
+// =====================================================================
+const CLOUD_NAME = "flgsvzzd";
+const formAgregar = document.getElementById("form-agregar");
+
+// Vista previa: apenas elige la foto, se ve en el cuadro
+formAgregar.elements.foto.addEventListener("change", (evento) => {
+  const archivo = evento.target.files[0];
+  const vista = document.getElementById("vista-previa");
+  if (!archivo) return;
+  vista.src = URL.createObjectURL(archivo);   // un link temporal a la foto del celular
+  vista.hidden = false;
+});
+
+formAgregar.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const f = formAgregar.elements;
+  const mensaje = formAgregar.querySelector(".guardado");
+  const boton = formAgregar.querySelector("button");
+  const archivo = f.foto.files[0];
+
+  // Las tallas llegan como texto "L, XL, 2XL" → las separamos con split
+  const tallas = f.tallas.value.split(",").map((t) => t.trim()).filter((t) => t !== "");
+  const producto = {
+    nombre: f.nombre.value.trim(),
+    categoria: f.categoria.value.trim(),
+    precio: Number(f.precio.value),
+    descripcion: f.descripcion.value.trim(),
+    visible: f.visible.checked,
+    destacado: f.destacado.checked,
+  };
+  const variantes = tallas.map((talla) => ({
+    talla,
+    color: f.color.value.trim(),
+    stock: Number(f.stock.value || 0),
+  }));
+
+  if (!archivo) {
+    mensaje.className = "guardado guardado--error";
+    mensaje.textContent = "Falta la foto 📷";
+    return;
+  }
+
+  boton.disabled = true;
+  mensaje.className = "guardado";
+
+  // 1) Crear la fila
+  mensaje.textContent = "Creando producto…";
+  const creado = await enviar({ accion: "crearProducto", producto, variantes });
+  if (!creado.ok) return fallo(creado.error);
+
+  // 2) Subir la foto con el nombre del id
+  mensaje.textContent = `Subiendo foto de ${creado.id}…`;
+  const subida = await subirFoto(archivo, creado.id);
+  if (!subida.ok) return fallo(`${creado.id} se creó, pero la foto no subió: ${subida.error}. Ábrelo abajo y usa "Agregar foto".`);
+
+  // 3) Guardar el link en la fila
+  mensaje.textContent = "Guardando foto…";
+  const guardado = await enviar({ accion: "guardarProducto", id: creado.id, producto: { foto_url: subida.url } });
+  if (!guardado.ok) return fallo(guardado.error);
+
+  // ¡Listo! Lo sumamos a la lista y limpiamos el formulario
+  productos.push({ ...producto, id: creado.id, precio_oferta: "", foto_url: subida.url, variantes });
+  formAgregar.reset();
+  document.getElementById("vista-previa").hidden = true;
+  boton.disabled = false;
+  mensaje.className = "guardado guardado--ok";
+  mensaje.textContent = `✓ ${creado.id} agregado. Ya está en el catálogo.`;
+  pagina = Math.ceil(productos.length / POR_PAGINA);   // el nuevo quedó al final: vamos a la última página
+  dibujarLista();
+
+  function fallo(texto) {
+    boton.disabled = false;
+    mensaje.className = "guardado guardado--error";
+    mensaje.textContent = texto || "Algo falló. Intenta de nuevo.";
+    if (creado && creado.ok) abrirPanel();   // recarga la lista por si quedó a medias
+  }
+});
+
+// ===== Subir una foto a Cloudinary (la usan "Agregar" y "Cambiar foto") =====
+async function subirFoto(archivo, id) {
+  // a) Pedimos el ticket sellado al Apps Script (pide la clave)
+  const ticket = await enviar({ accion: "firmarSubida", id });
+  if (!ticket.ok) return { ok: false, error: ticket.error };
+
+  // b) Achicamos la foto: las del celular pesan 3-8 MB, con datos móviles demora
+  const foto = await achicarFoto(archivo, 1600);
+
+  // c) Armamos el "paquete" y lo mandamos directo a Cloudinary
+  const paquete = new FormData();
+  paquete.append("file", foto);
+  ["api_key", "timestamp", "signature", "folder", "public_id", "invalidate"]
+    .forEach((campo) => paquete.append(campo, ticket[campo]));
+
+  try {
+    const r = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`, {
+      method: "POST",
+      body: paquete,
+    });
+    const datos = await r.json();
+    if (datos.error) return { ok: false, error: datos.error.message };
+    return { ok: true, url: datos.secure_url };
+  } catch (error) {
+    return { ok: false, error: "Sin conexión al subir la foto" };
+  }
+}
+
+// Dibuja la foto en un "lienzo" (canvas) más chico y la guarda como JPG liviano
+async function achicarFoto(archivo, ladoMax) {
+  try {
+    const imagen = await createImageBitmap(archivo);
+    const escala = Math.min(1, ladoMax / Math.max(imagen.width, imagen.height));
+    const lienzo = document.createElement("canvas");
+    lienzo.width = Math.round(imagen.width * escala);
+    lienzo.height = Math.round(imagen.height * escala);
+    lienzo.getContext("2d").drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+    return await new Promise((listo) => lienzo.toBlob(listo, "image/jpeg", 0.85));
+  } catch (error) {
+    return archivo;   // si el navegador no puede achicarla, se sube tal cual
+  }
+}

@@ -97,3 +97,54 @@
 .guardado { font-size: 13px; margin: 8px 0 0; min-height: 1em; }
 .guardado--ok    { color: #1a8a3a; }
 .guardado--error { color: var(--color-primario); }
+
+/* ----- Parte 2: agregar producto y cambiar foto ----- */
+.item--agregar { margin: 0 0 16px; }
+.item__mas {
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  border-radius: var(--radio-chip);
+  background: var(--color-texto); color: var(--color-blanco);
+  font-size: 20px; font-weight: 700;
+}
+.campo--ancho { grid-column: 1 / -1; }      /* ocupa las 2 columnas */
+
+.foto-elegir {                               /* el cuadro para tocar y elegir foto */
+  display: grid; place-items: center;
+  aspect-ratio: 1 / 1;
+  max-width: 220px;
+  margin: 12px auto 0;
+  border: 2px dashed var(--color-borde);
+  border-radius: var(--radio-foto);
+  background: var(--color-foto);
+  color: var(--color-gris);
+  font-size: 14px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.foto-elegir img { width: 100%; height: 100%; object-fit: cover; grid-area: 1 / 1; }
+.foto-elegir img:not([hidden]) + span { display: none; }   /* con foto, se esconde el texto */
+
+.cambiar-foto { display: block; margin-top: 12px; font-size: 13px; color: var(--color-gris); }
+.cambiar-foto input { display: block; margin-top: 4px; font: inherit; font-size: 13px; }
+
+/* ----- Páginas: ← Anterior · Página 1 de 15 · Siguiente → ----- */
+.paginas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--color-gris);
+}
+.pagina-btn {
+  padding: 8px 14px;
+  font: inherit; font-size: 13px;
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio-chip);
+  background: var(--color-blanco);
+  color: var(--color-texto);
+  cursor: pointer;
+}
+.pagina-btn:disabled { color: var(--color-deshabilitado); cursor: default; }

@@ -32,9 +32,56 @@
 
     <!-- 2. El panel: se ve cuando la clave es correcta -->
     <section id="panel" class="panel-caja" hidden>
+        <!-- Agregar producto: otra "cajita" <details> que se abre al tocarla -->
+        <details id="agregar" class="item item--agregar">
+            <summary><span class="item__mas">+</span> <span class="item__nombre">Agregar producto nuevo</span></summary>
+            <form id="form-agregar" class="editar">
+                <label class="foto-elegir">
+                    <img id="vista-previa" alt="" hidden>
+                    <span id="foto-texto">📷 Tomar o elegir foto</span>
+                    <!-- accept="image/*": en el celular ofrece la cámara y la galería -->
+                    <input name="foto" type="file" accept="image/*" hidden>
+                </label>
+
+                <div class="campos">
+                    <label class="campo campo--ancho">Nombre
+                        <input name="nombre" type="text" required placeholder="Ej: Blusa Seda Golden">
+                    </label>
+                    <label class="campo">Categoría
+                        <input name="categoria" type="text" list="categorias" required placeholder="Elige o escribe">
+                        <datalist id="categorias"></datalist>
+                    </label>
+                    <label class="campo">Precio (S/)
+                        <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" required>
+                    </label>
+                    <label class="campo campo--ancho">Tallas (separadas por coma)
+                        <input name="tallas" type="text" required placeholder="L, XL, 2XL, 3XL">
+                    </label>
+                    <label class="campo">Color
+                        <input name="color" type="text" required placeholder="Ej: Negro">
+                    </label>
+                    <label class="campo">Stock por talla
+                        <input name="stock" type="number" min="0" step="1" inputmode="numeric" value="1" required>
+                    </label>
+                    <label class="campo campo--ancho">Descripción (opcional)
+                        <input name="descripcion" type="text">
+                    </label>
+                </div>
+
+                <div class="interruptores">
+                    <label><input name="visible" type="checkbox" checked> Visible</label>
+                    <label><input name="destacado" type="checkbox" checked> Nuevo</label>
+                </div>
+
+                <button class="btn-principal" type="submit">Agregar producto</button>
+                <p class="guardado"></p>
+            </form>
+        </details>
+
         <input id="buscador-panel" class="buscador" type="search" placeholder="Buscar producto...">
         <p id="estado" class="contador">Cargando productos…</p>
         <div id="lista"></div>
+        <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
         <button id="salir" class="btn-texto" type="button">Salir del panel</button>
     </section>
 

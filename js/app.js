@@ -12,6 +12,10 @@ let todosLosProductos = [];       // los 141, tal cual llegan del /exec
 let categoriaElegida = "Todo";    // qué chip está prendido
 let textoBuscado = "";            // lo que se escribió en el buscador
 
+// "Ver más": mostramos de 12 en 12 (12 entra justo en 2, 3 y 4 columnas)
+const DE_A = 12;
+let cuantos = DE_A;
+
 fetch(URL_API)
   .then((respuesta) => respuesta.json())
   .then((productos) => {
@@ -41,6 +45,7 @@ function dibujarChips() {
     const chip = evento.target.closest(".chip");
     if (!chip) return;                       // hizo clic en el espacio entre chips
     categoriaElegida = chip.dataset.categoria;
+    cuantos = DE_A;                          // filtro nuevo → empezamos de nuevo con 12
     actualizarVitrina();
   });
 }
@@ -49,6 +54,13 @@ function dibujarChips() {
 // "input" se dispara con CADA letra que se escribe o se borra.
 document.getElementById("buscador").addEventListener("input", (evento) => {
   textoBuscado = evento.target.value;
+  cuantos = DE_A;
+  actualizarVitrina();
+});
+
+// Botón "Ver más": suma 12 más y vuelve a dibujar
+document.getElementById("ver-mas").addEventListener("click", () => {
+  cuantos += DE_A;
   actualizarVitrina();
 });
 
@@ -83,7 +95,14 @@ function actualizarVitrina() {
   document.getElementById("contador").textContent =
     `${lista.length} producto${lista.length === 1 ? "" : "s"}`;
 
-  mostrarProductos(lista);
+  // 3f. slice = cortar un pedazo: solo los primeros "cuantos"
+  mostrarProductos(lista.slice(0, cuantos));
+
+  // 3g. ¿Quedan más? Entonces mostramos el botón con cuántos faltan
+  const boton = document.getElementById("ver-mas");
+  const quedan = lista.length - cuantos;
+  boton.hidden = quedan <= 0;
+  boton.textContent = `Ver más (${quedan} más)`;
 }
 
 // ===== 4. LA FOTOCOPIADORA (igual que antes, ya no filtra ni ordena) =====

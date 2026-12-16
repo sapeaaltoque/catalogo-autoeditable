@@ -189,6 +189,20 @@ header h1 {
 }
 @media (min-width: 960px) { .filtros { padding: 20px 20px 0; } }
 
+.ver-mas {                              /* botón "Ver más" debajo de la grilla */
+  display: block;
+  margin: 8px auto 24px;
+  padding: 12px 28px;
+  font: inherit;
+  font-weight: 700;
+  border: 1px solid var(--color-texto);
+  border-radius: var(--radio-chip);
+  background: var(--color-blanco);
+  color: var(--color-texto);
+  cursor: pointer;
+}
+.ver-mas[hidden] { display: none; }     /* display:block le ganaría a hidden */
+
 /* ===== 7. VENTANA DE DETALLE =====
    En celular sube desde abajo como una "hoja"; en PC queda centrada.      */
 .detalle {
