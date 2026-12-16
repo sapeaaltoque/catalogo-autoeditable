@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Panel | Sileliz.mas</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
+
+    <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
+    <link rel="stylesheet" href="css/estilos.css">
+    <link rel="stylesheet" href="css/tema-sileliz.css">
+    <link rel="stylesheet" href="css/panel.css">
+</head>
+<body>
+    <header>
+        <h1>Panel · Sileliz.mas</h1>
+    </header>
+
+    <!-- 1. La "puerta": se ve solo si todavía no puso la clave -->
+    <section id="puerta" class="panel-caja" hidden>
+        <h2>Entrar al panel</h2>
+        <form id="form-clave">
+            <input id="clave" class="buscador" type="password" placeholder="Clave de la tienda" autocomplete="current-password" required>
+            <button class="btn-principal" type="submit">Entrar</button>
+        </form>
+        <p id="puerta-aviso" class="aviso"></p>
+    </section>
+
+    <!-- 2. El panel: se ve cuando la clave es correcta -->
+    <section id="panel" class="panel-caja" hidden>
+        <input id="buscador-panel" class="buscador" type="search" placeholder="Buscar producto...">
+        <p id="estado" class="contador">Cargando productos…</p>
+        <div id="lista"></div>
+        <button id="salir" class="btn-texto" type="button">Salir del panel</button>
+    </section>
+
+    <script src="js/panel.js"></script>
+</body>
+</html>
