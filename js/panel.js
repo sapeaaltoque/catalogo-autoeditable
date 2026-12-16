@@ -114,12 +114,12 @@ function limpiar(texto) {
 // Las usamos 2 veces: para CONTAR (tablero) y para FILTRAR (lista).
 const stockDe = (p) => (p.variantes || []).reduce((s, v) => s + Number(v.stock || 0), 0);
 const ATAJOS = {
-  sinStock:  { texto: "Sin stock",       icono: "🚫", cumple: (p) => p.visible && stockDe(p) === 0 },
-  pocoStock: { texto: "Poco stock (≤2)", icono: "⚠️", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
-  sinFoto:   { texto: "Sin foto",        icono: "📷", cumple: (p) => p.visible && !p.foto_url },
-  sinCosto:  { texto: "Sin costo",       icono: "💲", cumple: (p) => p.visible && (p.costo === "" || p.costo === undefined) },
-  enOferta:  { texto: "En oferta",       icono: "🏷️", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio },
-  ocultos:   { texto: "Ocultos",         icono: "🙈", cumple: (p) => !p.visible },
+  sinStock:  { texto: "Sin stock",       icono: "prohibido", cumple: (p) => p.visible && stockDe(p) === 0 },
+  pocoStock: { texto: "Poco stock (≤2)", icono: "alerta", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
+  sinFoto:   { texto: "Sin foto",        icono: "camara", cumple: (p) => p.visible && !p.foto_url },
+  sinCosto:  { texto: "Sin costo",       icono: "moneda", cumple: (p) => p.visible && (p.costo === "" || p.costo === undefined) },
+  enOferta:  { texto: "En oferta",       icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio },
+  ocultos:   { texto: "Ocultos",         icono: "oculto", cumple: (p) => !p.visible },
 };
 
 function dibujarTablero() {
@@ -129,7 +129,7 @@ function dibujarTablero() {
       const activo = clave === filtroRapido ? "tablero__item--activo" : "";
       return `
         <button class="tablero__item ${activo}" data-atajo="${clave}" type="button">
-          <span class="tablero__numero">${a.icono} ${cuantos}</span>
+          <span class="tablero__numero">${icoBurbuja(a.icono)} ${cuantos}</span>
           <span class="tablero__texto">${a.texto}</span>
         </button>`;
     })
@@ -207,7 +207,7 @@ function itemHTML(p) {
           <label class="campo">Precio oferta (vacío = sin oferta)
             <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}">
           </label>
-          <label class="campo">Costo (S/) 🔒 solo tú lo ves
+          <label class="campo">Costo (S/) ${ico("candado")} solo tú lo ves
             <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${p.costo ?? ""}">
           </label>
           <p class="campo ganancia-hint">${gananciaTexto(p)}</p>
@@ -246,7 +246,7 @@ function itemHTML(p) {
 
         <div class="botones">
           <button class="btn-principal" type="submit">Guardar</button>
-          <button class="btn-secundario" type="button" data-accion="compartir">📤 Compartir</button>
+          <button class="btn-secundario" type="button" data-accion="compartir">${ico("compartir")} Compartir</button>
         </div>
         <p class="guardado"></p>
       </form>
@@ -298,7 +298,7 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
       await navigator.clipboard.writeText(link);       // en la PC: lo copia
       const msg = form.querySelector(".guardado");
       msg.className = "guardado guardado--ok";
-      msg.textContent = "📋 Link copiado. Pégalo donde quieras.";
+      msg.textContent = "✓ Link copiado. Pégalo donde quieras.";
     }
   }
 });
@@ -430,7 +430,7 @@ formAgregar.addEventListener("submit", async (evento) => {
 
   if (!archivo) {
     mensaje.className = "guardado guardado--error";
-    mensaje.textContent = "Falta la foto 📷";
+    mensaje.textContent = "Falta la foto";
     return;
   }
 
@@ -666,13 +666,13 @@ function dibujarPedidos() {
   const porCobrar = separados.reduce((s, x) => s + x.saldo, 0);
   const vencidos = separados.filter((x) => x.vencido).length;
   document.getElementById("resumen-pedidos").innerHTML = [
-    ["🆕", nuevos, "Nuevos por atender", ""],
-    ["🧷", separados.length, "Separados", `S/ ${porCobrar.toFixed(2)} por cobrar${vencidos ? ` · ⏰ ${vencidos} vencido${vencidos === 1 ? "" : "s"}` : ""}`],
-    ["📦", pedidos.filter((p) => p.estado === "Pagado").length, "Pagados por entregar", ""],
-    ["💰", `S/ ${vendido.toFixed(2)}`, "Vendido este mes", ""],
+    ["estrella", nuevos, "Nuevos por atender", ""],
+    ["reloj", separados.length, "Separados", `S/ ${porCobrar.toFixed(2)} por cobrar${vencidos ? ` · ${vencidos} vencido${vencidos === 1 ? "" : "s"}` : ""}`],
+    ["caja", pedidos.filter((p) => p.estado === "Pagado").length, "Pagados por entregar", ""],
+    ["moneda", `S/ ${vendido.toFixed(2)}`, "Vendido este mes", ""],
   ].map(([icono, numero, texto, extra]) => `
     <div class="tablero__item tablero__item--fijo">
-      <span class="tablero__numero">${icono} ${numero}</span>
+      <span class="tablero__numero">${icoBurbuja(icono)} ${numero}</span>
       <span class="tablero__texto">${texto}</span>
       ${extra ? `<span class="tablero__extra">${extra}</span>` : ""}
     </div>`).join("");
@@ -718,7 +718,7 @@ function pedidoHTML(p) {
   const l0 = p.lineas[0];
   const titulo = p.lineas.length === 1 && prendas === 1
     ? `${esc(l0.producto)} · ${esc(l0.talla)}${l0.color ? " · " + esc(l0.color) : ""}`
-    : `🛒 ${prendas} prendas`;
+    : `${ico("carrito")} ${prendas} prendas`;
   // La "boleta": una línea por prenda
   const boleta = p.lineas.map((l) => `
     <li><span>${l.cantidad} × ${esc(l.producto)} · ${esc(l.talla)}${l.color ? " · " + esc(l.color) : ""}</span>
@@ -770,7 +770,7 @@ function pedidoHTML(p) {
         <p class="pedido__ayuda">Al marcar <b>Separado</b> o <b>Pagado</b> las prendas salen del stock (ya no se ofrecen a otra clienta). Si lo <b>Cancelas</b>, vuelven. Al separar se propone la mitad del total y 7 días de plazo.</p>
         <div class="botones">
           <button class="btn-principal" type="submit">Guardar</button>
-          ${wa ? `<a class="btn-secundario" href="${wa}" target="_blank" rel="noopener">💬 ${esSeparado ? "Recordarle" : "Escribirle"}</a>` : ""}
+          ${wa ? `<a class="btn-secundario" href="${wa}" target="_blank" rel="noopener">${ico("chat")} ${esSeparado ? "Recordarle" : "Escribirle"}</a>` : ""}
         </div>
         <p class="guardado"></p>
       </form>
@@ -962,7 +962,7 @@ function sumar(ventas) {
 
 // "↑ 20% vs la semana pasada"
 function comparar(ahora, antes) {
-  if (antes === 0) return ahora > 0 ? "nuevo 🎉" : "—";
+  if (antes === 0) return ahora > 0 ? "nuevo" : "—";
   const cambio = Math.round(((ahora - antes) / Math.abs(antes)) * 100);
   return `${cambio >= 0 ? "↑" : "↓"} ${Math.abs(cambio)}%`;
 }
@@ -1008,27 +1008,27 @@ function dibujarVentas() {
 
     <div class="tablero">
       ${[
-        ["💰", soles(ahora.venta), "Vendido", `${comparar(ahora.venta, antes.venta)} vs ${nombreAntes}`],
-        ["🧾", soles(ahora.costo), "Costo de lo vendido", ""],
-        ["👗", ahora.prendas, "Prendas", `${ahora.pedidos} pedido${ahora.pedidos === 1 ? "" : "s"}`],
-        ["📈", ahora.venta ? Math.round((ahora.ganancia / ahora.venta) * 100) + "%" : "—", "Margen", "de cada S/ 100, lo que te queda"],
+        ["moneda", soles(ahora.venta), "Vendido", `${comparar(ahora.venta, antes.venta)} vs ${nombreAntes}`],
+        ["boleta", soles(ahora.costo), "Costo de lo vendido", ""],
+        ["vestido", ahora.prendas, "Prendas", `${ahora.pedidos} pedido${ahora.pedidos === 1 ? "" : "s"}`],
+        ["tendencia", ahora.venta ? Math.round((ahora.ganancia / ahora.venta) * 100) + "%" : "—", "Margen", "de cada S/ 100, lo que te queda"],
       ].map(([icono, numero, texto, extra]) => `
         <div class="tablero__item tablero__item--fijo">
-          <span class="tablero__numero">${icono} ${numero}</span>
+          <span class="tablero__numero">${icoBurbuja(icono)} ${numero}</span>
           <span class="tablero__texto">${texto}</span>
           ${extra ? `<span class="tablero__extra">${extra}</span>` : ""}
         </div>`).join("")}
     </div>
 
-    ${ahora.sinCosto ? `<p class="aviso-costo">⚠️ ${ahora.sinCosto} prenda${ahora.sinCosto === 1 ? "" : "s"} vendida${ahora.sinCosto === 1 ? "" : "s"} sin costo: la ganancia sale más alta de lo real. Ponle el costo en Productos (atajo 💲 Sin costo).</p>` : ""}
+    ${ahora.sinCosto ? `<p class="aviso-costo">${ico("alerta")} ${ahora.sinCosto} prenda${ahora.sinCosto === 1 ? "" : "s"} vendida${ahora.sinCosto === 1 ? "" : "s"} sin costo: la ganancia sale más alta de lo real. Ponle el costo en Productos (atajo «Sin costo»).</p>` : ""}
 
     ${ventas.length === 0 ? `<p class="contador">Todavía no hay ventas en este periodo. Cuentan los pedidos marcados como Pagado o Entregado.</p>` : `
-      <p class="subtitulo">🏆 Lo más vendido</p>
+      <p class="subtitulo">${ico("trofeo")} Lo más vendido</p>
       <ul class="boleta">
         ${top.map((t) => `<li><span>${t.prendas} × ${esc(t.nombre)}</span><b>${soles(t.ganancia)}</b></li>`).join("")}
       </ul>
       ${periodoElegido !== "hoy" ? `
-        <p class="subtitulo">📅 Día por día</p>
+        <p class="subtitulo">${ico("calendario")} Día por día</p>
         <ul class="boleta">
           <li class="boleta__cabecera"><span>Día</span><span>Vendido · <b>Ganancia</b></span></li>
           ${dias.map((d) => `<li><span>${d.dia}</span><span>${soles(d.venta)} · <b>${soles(d.ganancia)}</b></span></li>`).join("")}

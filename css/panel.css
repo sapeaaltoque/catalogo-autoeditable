@@ -106,7 +106,10 @@
   border-radius: var(--radio-chip);
   background: var(--color-texto); color: var(--color-blanco);
   font-size: 20px; font-weight: 700;
+  line-height: 1;
 }
+/* El "+" es un ícono dibujado: así queda justo al centro del círculo */
+.item__mas .ico { width: 18px; height: 18px; vertical-align: 0; stroke-width: 2.4; }
 .campo--ancho { grid-column: 1 / -1; }      /* ocupa las 2 columnas */
 
 .foto-elegir {                               /* el cuadro para tocar y elegir foto */
@@ -297,7 +300,7 @@
 }
 .pedido--nuevo     .pedido__estado { background: var(--color-primario); color: #fff; }
 .pedido--pagado    .pedido__estado { background: #f5b301; color: #111; }
-.pedido--entregado .pedido__estado { background: #1a8a3a; color: #fff; }
+.pedido--entregado .pedido__estado { background: var(--color-texto); color: #fff; }
 .pedido--cancelado .pedido__estado { background: var(--color-deshabilitado); color: #fff; }
 .pedido--cancelado .item__nombre { text-decoration: line-through; color: var(--color-gris); }
 .campo select {
@@ -334,8 +337,9 @@
   border-radius: var(--radio-tarjeta);
   color: #fff;
 }
-.balance--gana   { background: #1a8a3a; }
-.balance--pierde { background: var(--color-primario); }
+/* Ganancia en el rosado de la tienda; pérdida en carbón (para que no se confundan) */
+.balance--gana   { background: linear-gradient(135deg, var(--color-primario), color-mix(in srgb, var(--color-primario) 70%, #000)); }
+.balance--pierde { background: var(--color-texto); }
 .balance__titulo   { font-size: 13px; opacity: 0.9; }
 .balance__numero   { font-size: 30px; font-weight: 700; }
 .balance__comparar { font-size: 12px; opacity: 0.9; }
@@ -350,3 +354,29 @@
 .pedido__saldo { color: #6b4fd8; font-weight: 700; }
 .pedido--vencido { box-shadow: 0 0 0 2px var(--color-primario); }
 .pedido--vencido .pedido__saldo { color: var(--color-primario); }
+
+/* ===== Íconos de línea (js/iconos.js) ===== */
+.ico {
+  width: 1.15em; height: 1.15em;
+  vertical-align: -0.2em;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+  flex-shrink: 0;
+}
+/* Burbuja rosada con el ícono adentro (tablero, resumen, ventas) */
+.ico-burbuja {
+  display: inline-grid; place-items: center;
+  width: 34px; height: 34px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-primario) 14%, #fff);
+  color: var(--color-primario);
+  vertical-align: middle;
+}
+.ico-burbuja .ico { width: 19px; height: 19px; vertical-align: 0; }
+.tablero__numero { display: inline-flex; align-items: center; }
+/* En pestañas, títulos y botones, el ícono va del color primario */
+.pestana .ico, .subtitulo .ico, .btn-secundario .ico, .campo .ico { color: var(--color-primario); }
+.pestana--activa .ico { color: var(--color-primario); }
+.btn-instalar .ico { color: inherit; }
+.aviso-costo .ico { color: inherit; }
