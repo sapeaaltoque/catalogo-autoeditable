@@ -369,3 +369,37 @@ async function achicarFoto(archivo, ladoMax) {
     return archivo;   // si el navegador no puede achicarla, se sube tal cual
   }
 }
+
+// =====================================================================
+// ===== PARTE 4: INSTALAR EL PANEL COMO APP (PWA) =====
+// =====================================================================
+
+// 1. Registrar al "ayudante" (service worker). Si el navegador no lo
+//    conoce, no pasa nada: el panel funciona igual en la web.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js");
+}
+
+// 2. Botón "Instalar": Chrome avisa con "beforeinstallprompt" cuando se puede.
+//    Guardamos ese aviso y lo usamos cuando la dueña toca el botón.
+let avisoInstalar = null;
+const botonInstalar = document.getElementById("instalar");
+
+window.addEventListener("beforeinstallprompt", (evento) => {
+  evento.preventDefault();          // que no salga el cartel automático
+  avisoInstalar = evento;
+  botonInstalar.hidden = false;
+});
+
+botonInstalar.addEventListener("click", async () => {
+  if (!avisoInstalar) return;
+  avisoInstalar.prompt();           // ahora sí, mostramos la ventanita de instalar
+  await avisoInstalar.userChoice;
+  avisoInstalar = null;
+  botonInstalar.hidden = true;
+});
+
+// 3. Ya instalada, escondemos el botón
+window.addEventListener("appinstalled", () => {
+  botonInstalar.hidden = true;
+});

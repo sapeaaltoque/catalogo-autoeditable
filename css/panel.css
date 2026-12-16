@@ -148,3 +148,21 @@
   cursor: pointer;
 }
 .pagina-btn:disabled { color: var(--color-deshabilitado); cursor: default; }
+
+/* ----- Parte 4: cabecera con botón Instalar ----- */
+.panel-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.btn-instalar {
+  padding: 8px 14px;
+  font: inherit; font-size: 13px; font-weight: 700;
+  border: none;
+  border-radius: var(--radio-chip);
+  background: var(--color-texto);
+  color: var(--color-blanco);
+  cursor: pointer;
+}
+.btn-instalar[hidden] { display: none; }

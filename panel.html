@@ -6,6 +6,14 @@
     <meta name="robots" content="noindex">
     <title>Panel | Sileliz.mas</title>
 
+    <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
+    <link rel="manifest" href="panel.webmanifest">
+    <meta name="theme-color" content="#111111">
+    <link rel="icon" href="img/icono-192.png">
+    <!-- iPhone no lee el manifest para el ícono: necesita esta línea -->
+    <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-title" content="Panel Sileliz">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
@@ -16,8 +24,10 @@
     <link rel="stylesheet" href="css/panel.css">
 </head>
 <body>
-    <header>
+    <header class="panel-cabecera">
         <h1>Panel · Sileliz.mas</h1>
+        <!-- Solo aparece si el celular permite instalar (Android / Chrome) -->
+        <button id="instalar" class="btn-instalar" type="button" hidden>📲 Instalar</button>
     </header>
 
     <!-- 1. La "puerta": se ve solo si todavía no puso la clave -->
