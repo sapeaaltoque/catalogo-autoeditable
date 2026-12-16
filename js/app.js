@@ -47,16 +47,23 @@ if (CONFIG.whatsappFlotante !== false) {
 // Aquí guardamos lo que llegó de la hoja y lo que la clienta eligió.
 // Cada vez que algo cambia, volvemos a "cocinar" la vitrina desde cero.
 let todosLosProductos = [];       // los 141, tal cual llegan del /exec
-let categoriaElegida = "Todo";    // qué chip está prendido
+let grupoElegido = "Todo";        // qué pasillo está prendido (Ropa, Calzado...)
+let categoriaElegida = "Todo";    // qué estante dentro del pasillo ("Todo" = todo el pasillo)
 let textoBuscado = "";            // lo que se escribió en el buscador
 
 // "Ver más": mostramos de 12 en 12 (12 entra justo en 2, 3 y 4 columnas)
 const DE_A = 12;
 let cuantos = DE_A;
 
-fetch(URL_API)
-  .then((respuesta) => respuesta.json())
-  .then((productos) => {
+// Traemos dos cosas a la vez: los productos y los grupos de categorías.
+// Si la pestaña "Categorias" no existe o falla, seguimos con los de config.js
+Promise.all([
+  fetch(URL_API).then((respuesta) => respuesta.json()),
+  fetch(URL_API + "?hoja=categorias").then((r) => r.json()).catch(() => []),
+])
+  .then(([productos, filasCategorias]) => {
+    const deLaHoja = Array.isArray(filasCategorias) ? gruposDesdeHoja(filasCategorias) : [];
+    if (deLaHoja.length) GRUPOS = deLaHoja;
     console.log("Productos recibidos:", productos);
     // 1. Colador fijo: solo los visibles (esto no cambia con los filtros)
     todosLosProductos = productos.filter((p) => p.visible === true);
@@ -74,30 +81,88 @@ fetch(URL_API)
     console.error("No se pudieron cargar los productos:", error);
   });
 
-// ===== 1. LOS CHIPS DE CATEGORÍA =====
-// map saca la categoría de cada producto (141 fotocopias, con repetidas)
-// y new Set() es como un "costal que no acepta repetidos".
-function dibujarChips() {
-  const categorias = ["Todo", ...new Set(todosLosProductos.map((p) => p.categoria))];
+// ===== 1. LOS CHIPS DE CATEGORÍA (en 2 niveles) =====
+// Manzanita: un mercado. Primero eliges el PASILLO (Ropa, Calzado...) y
+// recién ahí ves sus ESTANTES (Vestidos, Jeans...). Los pasillos vienen de
+// CONFIG.grupos; los estantes, de la columna categoria de la hoja.
+// new Set() es como un "costal que no acepta repetidos".
+// Los grupos vienen de la pestaña "Categorias" de la hoja (la dueña los cambia
+// desde el panel). Si no hay pestaña, usamos los de config.js como respaldo.
+let GRUPOS = (CONFIG.grupos || []).filter((g) => g.nombre);
 
-  // El menú desplegable usa la MISMA lista de categorías que los chips
-  document.getElementById("selector-categoria").innerHTML = categorias
-    .map((c) => `<option value="${c}">${c}</option>`)
-    .join("");
-
-  const chips = document.getElementById("chips");
-  chips.innerHTML = categorias
-    .map((c) => `<button class="chip" data-categoria="${c}">${c}</button>`)
-    .join("");
-
-  // Un solo "portero" en la fila escucha los clics de todos los chips
-  chips.addEventListener("click", (evento) => {
-    const chip = evento.target.closest(".chip");
-    if (!chip) return;                       // hizo clic en el espacio entre chips
-    categoriaElegida = chip.dataset.categoria;
-    cuantos = DE_A;                          // filtro nuevo → empezamos de nuevo con 12
-    actualizarVitrina();
+// Filas de la hoja [{categoria, grupo}] → [{nombre: "Ropa", categorias: [...]}]
+// (el orden de las filas manda: el primer grupo que aparece va primero)
+function gruposDesdeHoja(filas) {
+  const grupos = [];
+  filas.forEach((f) => {
+    const nombre = String(f.grupo || "").trim();
+    const categoria = String(f.categoria || "").trim();
+    if (!nombre || !categoria) return;
+    let g = grupos.find((x) => x.nombre === nombre);
+    if (!g) grupos.push(g = { nombre, categorias: [] });
+    g.categorias.push(categoria);
   });
+  return grupos;
+}
+
+// ¿En qué pasillo está esta categoría? (si no está en ninguno: el último)
+function grupoDe(categoria) {
+  if (!GRUPOS.length) return categoria;          // sin grupos: cada categoría es su propio pasillo
+  const g = GRUPOS.find((g) => g.categorias.includes(categoria)) || GRUPOS[GRUPOS.length - 1];
+  return g.nombre;
+}
+
+// Las categorías de un pasillo que SÍ tienen productos visibles, en el orden de config
+function categoriasDe(grupo) {
+  const hay = [...new Set(todosLosProductos.filter((p) => grupoDe(p.categoria) === grupo).map((p) => p.categoria))];
+  const conf = (GRUPOS.find((g) => g.nombre === grupo) || { categorias: [] }).categorias;
+  return hay.sort((a, b) => (conf.indexOf(a) + 1 || 999) - (conf.indexOf(b) + 1 || 999));
+}
+
+function dibujarChips() {
+  // Pasillos que tienen al menos 1 producto (en el orden de config)
+  const conProductos = new Set(todosLosProductos.map((p) => grupoDe(p.categoria)));
+  const grupos = GRUPOS.length
+    ? GRUPOS.map((g) => g.nombre).filter((n) => conProductos.has(n))
+    : [...conProductos];
+
+  // Menú desplegable: <optgroup> = el pasillo, <option> = cada estante
+  // value "g:Ropa" = todo el pasillo · "c:Vestidos" = solo ese estante
+  document.getElementById("selector-categoria").innerHTML =
+    `<option value="g:Todo">Todo</option>` +
+    grupos.map((g) => {
+      const cats = categoriasDe(g);
+      return `<optgroup label="${g}"><option value="g:${g}">Todo en ${g}</option>` +
+        cats.map((c) => `<option value="c:${c}">${c}</option>`).join("") + `</optgroup>`;
+    }).join("");
+
+  document.getElementById("chips").innerHTML = ["Todo", ...grupos]
+    .map((g) => `<button class="chip" data-grupo="${g}">${g}</button>`)
+    .join("");
+}
+
+// Un solo "portero" para las dos filas de chips
+document.querySelector(".filtros").addEventListener("click", (evento) => {
+  const chip = evento.target.closest(".chip");
+  if (!chip) return;                         // hizo clic en el espacio entre chips
+  if (chip.dataset.grupo) {                  // tocó un pasillo: se ve todo el pasillo
+    grupoElegido = chip.dataset.grupo;
+    categoriaElegida = "Todo";
+  } else {                                   // tocó un estante dentro del pasillo
+    categoriaElegida = chip.dataset.categoria;
+  }
+  cuantos = DE_A;                            // filtro nuevo → empezamos de nuevo con 12
+  actualizarVitrina();
+});
+
+// La 2.ª fila: solo si el pasillo tiene más de 1 estante
+function dibujarSubchips() {
+  const sub = document.getElementById("subchips");
+  const cats = grupoElegido === "Todo" ? [] : categoriasDe(grupoElegido);
+  sub.hidden = cats.length <= 1;
+  if (sub.hidden) return;
+  sub.innerHTML = [`<button class="chip" data-categoria="Todo">Ver todo</button>`,
+    ...cats.map((c) => `<button class="chip" data-categoria="${c}">${c}</button>`)].join("");
 }
 
 // ===== 2. EL BUSCADOR =====
@@ -111,7 +176,9 @@ document.getElementById("buscador").addEventListener("input", (evento) => {
 // Menú desplegable: "change" se dispara cuando eligen otra opción.
 // Hace lo mismo que tocar un chip (chips y menú siempre van sincronizados).
 document.getElementById("selector-categoria").addEventListener("change", (evento) => {
-  categoriaElegida = evento.target.value;
+  const [tipo, nombre] = [evento.target.value.slice(0, 1), evento.target.value.slice(2)];
+  if (tipo === "g") { grupoElegido = nombre; categoriaElegida = "Todo"; }
+  else { grupoElegido = grupoDe(nombre); categoriaElegida = nombre; }
   cuantos = DE_A;
   actualizarVitrina();
   // que vea los resultados desde el primero
@@ -134,10 +201,10 @@ function limpiar(texto) {
 
 // ===== 3. LA RECETA: colador → colador → fila → fotocopiadora =====
 function actualizarVitrina() {
-  // 3a. Primer colador: la categoría ("Todo" deja pasar a todos)
-  let lista = todosLosProductos.filter(
-    (p) => categoriaElegida === "Todo" || p.categoria === categoriaElegida
-  );
+  // 3a. Primer colador: el pasillo y el estante ("Todo" deja pasar a todos)
+  let lista = todosLosProductos
+    .filter((p) => grupoElegido === "Todo" || grupoDe(p.categoria) === grupoElegido)
+    .filter((p) => categoriaElegida === "Todo" || p.categoria === categoriaElegida);
 
   // 3b. Segundo colador: el texto del buscador (dentro del nombre)
   const buscado = limpiar(textoBuscado.trim());
@@ -147,10 +214,15 @@ function actualizarVitrina() {
   lista.sort((a, b) => prioridad(a) - prioridad(b));
 
   // 3c-bis. El menú desplegable muestra la misma categoría que el chip prendido
-  document.getElementById("selector-categoria").value = categoriaElegida;
+  document.getElementById("selector-categoria").value =
+    categoriaElegida === "Todo" ? `g:${grupoElegido}` : `c:${categoriaElegida}`;
 
-  // 3d. Prender el chip elegido y apagar los demás
-  document.querySelectorAll(".chip").forEach((chip) => {
+  // 3d. La 2.ª fila (si toca) y prender los chips elegidos
+  dibujarSubchips();
+  document.querySelectorAll("#chips .chip").forEach((chip) => {
+    chip.classList.toggle("chip--activo", chip.dataset.grupo === grupoElegido);
+  });
+  document.querySelectorAll("#subchips .chip").forEach((chip) => {
     chip.classList.toggle("chip--activo", chip.dataset.categoria === categoriaElegida);
   });
 

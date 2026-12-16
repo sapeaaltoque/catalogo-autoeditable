@@ -37,6 +37,19 @@ const CONFIG = {
   // Forma de las fotos: "1:1" cuadrada o "3:4" alta (la de las tiendas de ropa)
   formatoFoto: "3:4",
 
+  // Categorías en 2 niveles: al tocar un GRUPO se despliegan sus categorías.
+  // Los nombres de "categorias" deben ser IGUALES a la columna categoria de la hoja.
+  // Una categoría que no esté en ningún grupo cae en el ÚLTIMO grupo.
+  // grupos: [] = sin grupos (un chip por categoría, como antes).
+  grupos: [
+    { nombre: "Ropa", categorias: ["Vestidos", "Blusas y tops", "Abrigos y blazers", "Conjuntos", "Enterizos",
+      "Pantalones", "Jeans", "Shorts y faldas", "Polos", "Chompas", "Capas y kimonos", "Bodies",
+      "Lencería", "Bragas", "Pantis", "Pijamas", "Ropa de baño"] },
+    { nombre: "Calzado", categorias: ["Zapatos", "Sandalias", "Flats"] },
+    { nombre: "Carteras", categorias: ["Carteras"] },
+    { nombre: "Accesorios y más", categorias: ["Correas", "Accesorios"] },
+  ],
+
   // Franja de beneficios sobre el pie ([] = sin franja). Hasta 4.
   // icono: "pago", "envio", "talla", "chat", "peru" o "corazon"
   beneficios: [

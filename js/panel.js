@@ -75,14 +75,231 @@ async function abrirPanel() {
   // El costo NO viene en la lista pública: lo pedimos aparte, con la clave
   const c = await enviar({ accion: "listarCostos" });
   if (c.ok && c.costos) productos.forEach((p) => { p.costo = c.costos[p.id] ?? ""; });
+  await cargarCategorias();   // antes de la lista: así "Categoría" sale agrupada al editar
   dibujarLista();
   cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
 
-  // Las categorías que ya existen, como sugerencias del formulario "Agregar"
-  const categorias = [...new Set(productos.map((p) => p.categoria))].sort();
-  document.getElementById("categorias").innerHTML =
-    categorias.map((c) => `<option value="${c}">`).join("");
+  dibujarCategorias();
+  // La lista de categorías del formulario "Agregar", agrupada como en el catálogo
+  document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
 }
+
+// Los grupos de categorías (pestaña "Categorias"). Si no hay, salen de config.js
+async function cargarCategorias() {
+  try {
+    const filas = await fetch(URL_API + "?hoja=categorias").then((r) => r.json());
+    categoriasHoja = Array.isArray(filas)
+      ? filas.filter((f) => f.categoria && f.grupo).map((f) => ({ categoria: String(f.categoria), grupo: String(f.grupo) }))
+      : [];
+  } catch (error) { categoriasHoja = []; }
+  if (!categoriasHoja.length) {                 // primera vez: copiamos los de config.js
+    (CONFIG.grupos || []).forEach((g) => g.categorias.forEach((c) => categoriasHoja.push({ categoria: c, grupo: g.nombre })));
+  }
+}
+
+// ===== CATEGORÍAS AGRUPADAS (Ropa, Calzado...) =====
+// Manzanita: el mismo mercado del catálogo. CONFIG.grupos dice qué estante
+// va en qué pasillo; una categoría que no esté en ninguno va al último.
+// <optgroup> = el pasillo (no se puede elegir), <option> = el estante.
+function opcionesCategoria(actual) {
+  const grupos = gruposActuales();
+  const enHoja = [...new Set(productos.map((p) => p.categoria).filter(Boolean))];
+  const opcion = (c) => `<option value="${esc(c)}" ${c === actual ? "selected" : ""}>${esc(c)}</option>`;
+  let html = `<option value="" ${actual ? "" : "selected"} disabled>Elige una…</option>`;
+  if (!grupos.length) {
+    html += enHoja.sort().map(opcion).join("");
+  } else {
+    const usadas = new Set();
+    grupos.forEach((g, i) => {
+      let cats = [...g.categorias];
+      // las que están en la hoja pero no en ningún grupo → al último pasillo
+      if (i === grupos.length - 1) cats.push(...enHoja.filter((c) => !grupos.some((x) => x.categorias.includes(c))).sort());
+      cats = cats.filter((c) => !usadas.has(c));
+      cats.forEach((c) => usadas.add(c));
+      html += `<optgroup label="${esc(g.nombre)}">${cats.map(opcion).join("")}</optgroup>`;
+    });
+  }
+  return html + `<option value="__otra">＋ Otra categoría…</option>`;
+}
+
+// Botones de foto: al elegir, mostramos qué se eligió (en vez de "Ningún archivo")
+document.addEventListener("change", (evento) => {
+  const input = evento.target;
+  if (input.type !== "file" || !input.closest(".btn-foto")) return;
+  const n = input.files.length;
+  const texto = input.closest(".btn-foto").querySelector(".btn-foto__elegido");
+  texto.textContent = n === 0 ? "Ninguna elegida" : n === 1 ? `✓ ${input.files[0].name}` : `✓ ${n} fotos elegidas`;
+  input.closest(".btn-foto").classList.toggle("btn-foto--listo", n > 0);
+});
+
+// "Otra categoría…" muestra la cajita para escribirla y a qué grupo va
+document.addEventListener("change", (evento) => {
+  const select = evento.target;
+  if (select.name !== "categoria" || select.tagName !== "SELECT") return;
+  const f = select.form.elements;
+  const otra = select.value === "__otra";
+  f.categoria_nueva.hidden = !otra;
+  f.categoria_nueva.required = otra;
+  if (f.categoria_grupo) {
+    f.categoria_grupo.hidden = !otra;
+    const grupos = gruposActuales().map((g) => g.nombre);
+    f.categoria_grupo.innerHTML = grupos.map((g, i) =>
+      `<option value="${esc(g)}" ${i === grupos.length - 1 ? "selected" : ""}>Va en: ${esc(g)}</option>`).join("");
+  }
+  if (otra) f.categoria_nueva.focus();
+});
+
+// Lo que se guarda: la elegida, o la que escribió en "Otra"
+function leerCategoria(f) {
+  return f.categoria.value === "__otra" ? f.categoria_nueva.value.trim() : f.categoria.value;
+}
+
+// Si escribió una categoría NUEVA, la anotamos en su grupo y guardamos la pestaña
+async function anotarCategoriaNueva(f) {
+  if (f.categoria.value !== "__otra") return;
+  const categoria = f.categoria_nueva.value.trim();
+  if (!categoria || categoriasHoja.some((c) => c.categoria === categoria)) return;
+  const grupos = gruposActuales();
+  const grupo = (f.categoria_grupo && f.categoria_grupo.value) || (grupos.length ? grupos[grupos.length - 1].nombre : "Otros");
+  categoriasHoja.push({ categoria, grupo });
+  await enviar({ accion: "guardarCategorias", categorias: categoriasHoja });
+  dibujarCategorias();
+}
+
+// =====================================================================
+// ===== CATEGORÍAS Y GRUPOS (pestaña "Categorias" de la hoja) =====
+// Manzanita: el mercado otra vez. Cada fila dice "este estante va en este
+// pasillo". La dueña mueve estantes de pasillo, cambia el orden o abre un
+// pasillo nuevo. Un grupo existe mientras tenga al menos 1 categoría.
+// =====================================================================
+let categoriasHoja = [];   // [{categoria, grupo}] en el orden del catálogo
+
+// [{nombre, categorias}] a partir de las filas (el orden de las filas manda)
+function gruposActuales() {
+  const grupos = [];
+  categoriasHoja.forEach(({ categoria, grupo }) => {
+    let g = grupos.find((x) => x.nombre === grupo);
+    if (!g) grupos.push(g = { nombre: grupo, categorias: [] });
+    g.categorias.push(categoria);
+  });
+  return grupos;
+}
+
+function dibujarCategorias() {
+  const grupos = gruposActuales();
+  const nombres = grupos.map((g) => g.nombre);
+  const cuantosDe = (c) => productos.filter((p) => p.categoria === c).length;
+  // Categorías que usan productos pero no están en la lista → aviso para ubicarlas
+  const sueltas = [...new Set(productos.map((p) => p.categoria).filter(Boolean))]
+    .filter((c) => !categoriasHoja.some((x) => x.categoria === c));
+
+  const fila = (c) => {
+    const i = categoriasHoja.findIndex((x) => x.categoria === c);
+    const usadas = cuantosDe(c);
+    return `
+      <div class="categoria-fila" data-i="${i}">
+        <span class="categoria-fila__nombre">${esc(c)} <small>(${usadas})</small></span>
+        <select data-cat-accion="mover" aria-label="Grupo de ${esc(c)}">
+          ${nombres.map((g) => `<option value="${esc(g)}" ${g === categoriasHoja[i].grupo ? "selected" : ""}>${esc(g)}</option>`).join("")}
+        </select>
+        <button type="button" data-cat-accion="subir" aria-label="Subir">↑</button>
+        <button type="button" data-cat-accion="bajar" aria-label="Bajar">↓</button>
+        ${usadas ? "" : `<button type="button" data-cat-accion="quitar" aria-label="Quitar">✕</button>`}
+      </div>`;
+  };
+
+  document.getElementById("lista-categorias").innerHTML =
+    grupos.map((g) => `
+      <div class="grupo-caja">
+        <input class="grupo-caja__nombre" data-grupo="${esc(g.nombre)}" value="${esc(g.nombre)}" maxlength="40" aria-label="Nombre del grupo">
+        ${g.categorias.map(fila).join("")}
+      </div>`).join("") +
+    (sueltas.length ? `<p class="aviso-costo">${ico("alerta")} Sin grupo (salen en "${esc(nombres[nombres.length - 1] || "")}"): ${sueltas.map(esc).join(", ")}. Agrégalas abajo con el mismo nombre.</p>` : "");
+
+  document.getElementById("nueva-categoria-grupo").innerHTML =
+    nombres.map((g) => `<option value="${esc(g)}">Va en: ${esc(g)}</option>`).join("") +
+    `<option value="__nuevo">＋ Grupo nuevo…</option>`;
+  document.getElementById("nuevo-grupo").hidden = true;
+}
+
+function categoriasSucias() {
+  const m = document.getElementById("categorias-guardado");
+  m.className = "guardado guardado--aviso";
+  m.textContent = "● Tienes cambios sin guardar";
+}
+
+// ↑ ↓ ✕ y cambiar de grupo
+document.getElementById("lista-categorias").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("button[data-cat-accion]");
+  if (!boton) return;
+  const i = Number(boton.closest(".categoria-fila").dataset.i);
+  const accion = boton.dataset.catAccion;
+  // ↑/↓ se mueve dentro de su grupo: busca la vecina del mismo grupo
+  const mismoGrupo = (j) => categoriasHoja[j] && categoriasHoja[j].grupo === categoriasHoja[i].grupo;
+  if (accion === "quitar") categoriasHoja.splice(i, 1);
+  if (accion === "subir" || accion === "bajar") {
+    const paso = accion === "subir" ? -1 : 1;
+    let j = i + paso;
+    while (categoriasHoja[j] && !mismoGrupo(j)) j += paso;
+    if (!categoriasHoja[j]) return;
+    [categoriasHoja[i], categoriasHoja[j]] = [categoriasHoja[j], categoriasHoja[i]];
+  }
+  dibujarCategorias();
+  categoriasSucias();
+});
+document.getElementById("lista-categorias").addEventListener("change", (evento) => {
+  const el = evento.target;
+  if (el.dataset.catAccion === "mover") {
+    const i = Number(el.closest(".categoria-fila").dataset.i);
+    const [movida] = categoriasHoja.splice(i, 1);
+    movida.grupo = el.value;
+    // la ponemos al final de su nuevo grupo
+    const ultima = categoriasHoja.map((c) => c.grupo).lastIndexOf(el.value);
+    categoriasHoja.splice(ultima + 1, 0, movida);
+  }
+  if (el.dataset.grupo) {                        // renombrar un grupo
+    const nuevo = el.value.trim();
+    if (!nuevo) { el.value = el.dataset.grupo; return; }
+    categoriasHoja.forEach((c) => { if (c.grupo === el.dataset.grupo) c.grupo = nuevo; });
+  }
+  dibujarCategorias();
+  categoriasSucias();
+});
+
+// Agregar categoría (y si eligió "Grupo nuevo…", con su grupo)
+document.getElementById("nueva-categoria-grupo").addEventListener("change", (evento) => {
+  const nuevo = document.getElementById("nuevo-grupo");
+  nuevo.hidden = evento.target.value !== "__nuevo";
+  if (!nuevo.hidden) nuevo.focus();
+});
+document.getElementById("agregar-categoria").addEventListener("click", () => {
+  const m = document.getElementById("categorias-guardado");
+  const categoria = document.getElementById("nueva-categoria").value.trim();
+  const elegido = document.getElementById("nueva-categoria-grupo").value;
+  const grupo = elegido === "__nuevo" ? document.getElementById("nuevo-grupo").value.trim() : elegido;
+  m.className = "guardado guardado--error";
+  if (!categoria) { m.textContent = "Escribe el nombre de la categoría"; return; }
+  if (!grupo) { m.textContent = "Escribe el nombre del grupo nuevo"; return; }
+  if (categoriasHoja.some((c) => limpiar(c.categoria) === limpiar(categoria))) { m.textContent = `"${categoria}" ya existe`; return; }
+  categoriasHoja.push({ categoria, grupo });
+  document.getElementById("nueva-categoria").value = "";
+  document.getElementById("nuevo-grupo").value = "";
+  dibujarCategorias();
+  categoriasSucias();
+});
+
+document.getElementById("guardar-categorias").addEventListener("click", async (evento) => {
+  const boton = evento.target;
+  const m = document.getElementById("categorias-guardado");
+  boton.disabled = true;
+  m.className = "guardado";
+  m.textContent = "Guardando…";
+  const r = await enviar({ accion: "guardarCategorias", categorias: categoriasHoja });
+  boton.disabled = false;
+  m.className = r.ok ? "guardado guardado--ok" : "guardado guardado--error";
+  m.textContent = r.ok ? "✓ Guardado. El catálogo ya muestra los grupos nuevos." : (r.error || "No se pudo guardar.");
+  document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
+});
 
 // Al buscar, volvemos a la página 1 (si no, podrías quedar en una página vacía)
 let buscadoAntes = "";
@@ -199,7 +416,9 @@ function itemHTML(p) {
             <input name="nombre" type="text" value="${esc(p.nombre)}" required>
           </label>
           <label class="campo">Categoría
-            <input name="categoria" type="text" list="categorias" value="${esc(p.categoria)}" required>
+            <select name="categoria" required>${opcionesCategoria(p.categoria)}</select>
+            <input name="categoria_nueva" type="text" placeholder="Nombre de la nueva categoría" hidden>
+            <select name="categoria_grupo" hidden aria-label="Grupo de la nueva categoría"></select>
           </label>
           <label class="campo">Precio (S/)
             <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio}" required>
@@ -237,16 +456,24 @@ function itemHTML(p) {
               <button type="button" class="foto-mini__quitar" data-accion="quitar-foto" aria-label="Quitar foto">✕</button>
             </span>`).join("")}
         </div>
-        <label class="cambiar-foto">${p.foto_url ? "Cambiar foto principal" : "Agregar foto principal"}
-          <input name="foto" type="file" accept="image/*">
-        </label>
-        <label class="cambiar-foto">Agregar fotos extra (puedes elegir varias)
-          <input name="fotos_extra" type="file" accept="image/*" multiple>
-        </label>
+        <!-- Botones de foto: el <input type="file"> va escondido y la etiqueta hace de botón bonito -->
+        <div class="botones-foto">
+          <label class="btn-foto">
+            <input name="foto" type="file" accept="image/*" hidden>
+            ${ico("camara")} <span>${p.foto_url ? "Cambiar foto principal" : "Seleccionar foto"}</span>
+            <small class="btn-foto__elegido">Foto principal</small>
+          </label>
+          <label class="btn-foto btn-foto--suave">
+            <input name="fotos_extra" type="file" accept="image/*" multiple hidden>
+            ${ico("mas")} <span>Seleccionar fotos</span>
+            <small class="btn-foto__elegido">Fotos extra (puedes elegir varias)</small>
+          </label>
+        </div>
 
         <div class="botones">
           <button class="btn-principal" type="submit">Guardar</button>
           <button class="btn-secundario" type="button" data-accion="compartir">${ico("compartir")} Compartir</button>
+          <button class="btn-secundario" type="button" data-accion="cerrar">Cerrar</button>
         </div>
         <p class="guardado"></p>
       </form>
@@ -275,6 +502,12 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
   if (!boton) return;
   const form = boton.closest("form");
   const accion = boton.dataset.accion;
+  // Cerrar: si tocó algo, pregunta; si acepta, se descartan los cambios (se redibuja limpio)
+  if (accion === "cerrar") {
+    if (!form.dataset.sucio) { boton.closest("details").open = false; return; }
+    if (confirm("Tienes cambios sin guardar. ¿Cerrar sin guardarlos?")) dibujarLista();
+    return;
+  }
   if (accion !== "compartir") marcarSucio(boton);   // + fila, ✕ fila y ✕ foto también son cambios
 
   if (accion === "agregar-fila") {
@@ -316,7 +549,7 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
   const oferta = f.precio_oferta.value;
   const cambios = {
     nombre: f.nombre.value.trim(),
-    categoria: f.categoria.value.trim(),
+    categoria: leerCategoria(f),
     descripcion: f.descripcion.value.trim(),
     precio: Number(f.precio.value),
     precio_oferta: oferta === "" ? "" : Number(oferta),
@@ -348,6 +581,7 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
   // 6c. Subimos las fotos nuevas (si eligió alguna)
   boton.disabled = true;
   mensaje.className = "guardado";
+  await anotarCategoriaNueva(f);              // si escribió una categoría nueva, va a su grupo
   if (f.foto.files[0]) {
     mensaje.textContent = "Subiendo foto principal…";
     const subida = await subirFoto(f.foto.files[0], id);
@@ -404,6 +638,25 @@ formAgregar.elements.foto.addEventListener("change", (evento) => {
   vista.hidden = false;
 });
 
+// Cancelar: limpia el formulario y lo cierra (si escribió algo, pregunta antes)
+document.getElementById("cancelar-agregar").addEventListener("click", () => {
+  const f = formAgregar.elements;
+  const escribio = f.nombre.value || f.precio.value || f.foto.files.length || f.color.value || f.descripcion.value;
+  if (escribio && !confirm("¿Descartar este producto nuevo?")) return;
+  formAgregar.reset();
+  document.getElementById("vista-previa").hidden = true;
+  f.categoria_nueva.hidden = true;
+  if (f.categoria_grupo) f.categoria_grupo.hidden = true;
+  formAgregar.querySelector(".guardado").textContent = "";
+  document.getElementById("agregar").open = false;
+});
+document.getElementById("cerrar-categorias").addEventListener("click", () => {
+  const sucio = document.getElementById("categorias-guardado").textContent.includes("sin guardar");
+  if (sucio && !confirm("Tienes cambios sin guardar. ¿Cerrar sin guardarlos?")) return;
+  if (sucio) { cargarCategorias().then(() => { dibujarCategorias(); document.getElementById("categorias-guardado").textContent = ""; }); }
+  document.getElementById("caja-categorias").open = false;
+});
+
 formAgregar.addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const f = formAgregar.elements;
@@ -415,7 +668,7 @@ formAgregar.addEventListener("submit", async (evento) => {
   const tallas = f.tallas.value.split(",").map((t) => t.trim()).filter((t) => t !== "");
   const producto = {
     nombre: f.nombre.value.trim(),
-    categoria: f.categoria.value.trim(),
+    categoria: leerCategoria(f),
     precio: Number(f.precio.value),
     descripcion: f.descripcion.value.trim(),
     visible: f.visible.checked,
@@ -438,6 +691,7 @@ formAgregar.addEventListener("submit", async (evento) => {
   mensaje.className = "guardado";
 
   // 1) Crear la fila
+  await anotarCategoriaNueva(f);              // si escribió una categoría nueva, va a su grupo
   mensaje.textContent = "Creando producto…";
   const creado = await enviar({ accion: "crearProducto", producto, variantes });
   if (!creado.ok) return fallo(creado.error);
@@ -455,6 +709,8 @@ formAgregar.addEventListener("submit", async (evento) => {
   // ¡Listo! Lo sumamos a la lista y limpiamos el formulario
   productos.push({ ...producto, id: creado.id, precio_oferta: "", foto_url: subida.url, variantes });
   formAgregar.reset();
+  document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");   // por si era una categoría nueva
+  formAgregar.elements.categoria_nueva.hidden = true;
   document.getElementById("vista-previa").hidden = true;
   boton.disabled = false;
   mensaje.className = "guardado guardado--ok";

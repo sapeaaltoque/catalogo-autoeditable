@@ -12,6 +12,12 @@ function doGet(e) {
     return responder(leerPestana(libro, "Medidas"));
   }
 
+  // ...?hoja=categorias → qué categoría va en qué grupo (Ropa, Calzado...).
+  // Pestaña "Categorias": categoria | grupo. El orden de las filas = orden en el catálogo
+  if (e && e.parameter && e.parameter.hoja === "categorias") {
+    return responder(leerPestana(libro, "Categorias"));
+  }
+
   // 1. Leemos las dos pestañas con la MISMA receta (la función de abajo)
   const productos = leerPestana(libro, "Productos");
   const variantes = leerPestana(libro, "Variantes");
@@ -88,6 +94,9 @@ function doPost(e) {
       case "actualizarPedido":
         actualizarPedido(sobre);
         return responder({ ok: true });
+      case "guardarCategorias":
+        guardarCategorias(sobre.categorias);
+        return responder({ ok: true });
       default:
         return responder({ ok: false, error: "Acción desconocida" });
     }
@@ -96,6 +105,30 @@ function doPost(e) {
   } finally {
     candado.releaseLock();
   }
+}
+
+// ===================== CATEGORÍAS Y GRUPOS =====================
+// El panel manda la lista COMPLETA [{categoria, grupo}, ...] en el orden
+// que quiere la dueña, y la pestaña "Categorias" se reescribe entera.
+// (como pasar en limpio una lista: más simple que tachar y corregir)
+function guardarCategorias(lista) {
+  if (!Array.isArray(lista) || lista.length > 300) throw new Error("Lista de categorías inválida");
+  const limpio = (t) => String(t || "").trim().slice(0, 40);
+  const vistas = {};
+  const filas = [];
+  lista.forEach((c) => {
+    const categoria = limpio(c.categoria);
+    const grupo = limpio(c.grupo);
+    if (!categoria || !grupo || vistas[categoria]) return;   // sin nombre o repetida: se salta
+    vistas[categoria] = true;
+    filas.push([categoria, grupo]);
+  });
+
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const hoja = libro.getSheetByName("Categorias") || libro.insertSheet("Categorias");
+  hoja.clearContents();
+  hoja.getRange(1, 1, 1, 2).setValues([["categoria", "grupo"]]);
+  if (filas.length) hoja.getRange(2, 1, filas.length, 2).setValues(filas);
 }
 
 // ===================== AYUDANTES =====================

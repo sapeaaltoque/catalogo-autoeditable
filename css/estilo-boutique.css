@@ -39,6 +39,8 @@
   background: transparent;   /* mismo color del fondo de la página */
 }
 .beneficios[hidden] { display: none; }
+/* Línea fina que separa la franja de beneficios de la grilla y "Ver más" */
+.beneficios { border-top: 1px solid var(--color-borde); }
 .beneficio__icono {
   width: 40px; height: 40px;
   fill: none; stroke: var(--color-texto); stroke-width: 1.4;
@@ -78,6 +80,16 @@
 body:has(.wa-flotante:not([hidden])) .carrito-flotante { bottom: 92px; }
 body:has(.wa-flotante:not([hidden])) .aviso-flotante { bottom: 168px; }
 .carrito-flotante__globo[hidden] { display: none; }
+
+/* 2.ª fila de chips (las categorías del grupo elegido) */
+.chips--sub {
+  margin-top: 6px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--color-borde);
+}
+.chips--sub[hidden] { display: none; }
+.chips--sub .chip { font-size: 12px; background: transparent; }
+.chips--sub .chip--activo { background: var(--color-primario); border-color: var(--color-primario); color: #fff; }
 
 /* 2.ª foto: escondida encima de la 1.ª; aparece con el mouse (solo PC) */
 .foto__segunda {
@@ -144,6 +156,8 @@ body:has(.wa-flotante:not([hidden])) .aviso-flotante { bottom: 168px; }
   padding: 8px 14px;
 }
 .estilo-boutique .filtros { padding-top: 6px; }
+/* Grupos (Ropa, Calzado...): un poco más grandes que las subcategorías */
+.estilo-boutique #chips .chip { font-size: 13px; padding: 10px 18px; letter-spacing: 1.5px; }
 
 /* Tarjetas: sin caja, solo la foto alta y el texto centrado debajo */
 .estilo-boutique .tarjeta {

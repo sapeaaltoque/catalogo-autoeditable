@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=5"></script>
+    <script src="js/config.js?v=9"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=5: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=9: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=5">
-    <link rel="stylesheet" href="css/panel.css?v=5">
+    <link rel="stylesheet" href="css/estilos.css?v=9">
+    <link rel="stylesheet" href="css/panel.css?v=9">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -67,8 +67,10 @@
                         <input name="nombre" type="text" required placeholder="Ej: Blusa Seda Golden">
                     </label>
                     <label class="campo">Categoría
-                        <input name="categoria" type="text" list="categorias" required placeholder="Elige o escribe">
-                        <datalist id="categorias"></datalist>
+                        <!-- Agrupadas como en el catálogo (Ropa, Calzado...). "Otra" abre una cajita para escribir -->
+                        <select name="categoria" id="categoria-agregar" required></select>
+                        <input name="categoria_nueva" type="text" placeholder="Nombre de la nueva categoría" hidden>
+                        <select name="categoria_grupo" hidden aria-label="Grupo de la nueva categoría"></select>
                     </label>
                     <label class="campo">Precio (S/)
                         <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" required>
@@ -95,9 +97,36 @@
                     <label><input name="destacado" type="checkbox" checked> Nuevo</label>
                 </div>
 
-                <button class="btn-principal" type="submit">Agregar producto</button>
+                <div class="botones">
+                    <button class="btn-principal" type="submit">Agregar producto</button>
+                    <button id="cancelar-agregar" class="btn-secundario" type="button">Cancelar</button>
+                </div>
                 <p class="guardado"></p>
             </form>
+        </details>
+
+        <!-- Categorías y grupos: qué categoría va en qué grupo (Ropa, Calzado...).
+             Se guarda en la pestaña "Categorias" de la hoja y el catálogo la usa -->
+        <details id="caja-categorias" class="item item--agregar">
+            <summary><span class="item__mas"><span data-ico="etiqueta"></span></span> <span class="item__nombre">Categorías y grupos</span></summary>
+            <div class="editar categorias">
+                <p class="pedido__ayuda">Así se ven en el catálogo: primero el grupo y al tocarlo, sus categorías. Usa ↑ ↓ para cambiar el orden.</p>
+                <div id="lista-categorias"></div>
+
+                <p class="subtitulo">Agregar categoría</p>
+                <div class="categorias__nueva">
+                    <input id="nueva-categoria" type="text" placeholder="Ej: Aretes" maxlength="40">
+                    <select id="nueva-categoria-grupo"></select>
+                    <input id="nuevo-grupo" type="text" placeholder="Nombre del grupo nuevo (ej: Niñas)" maxlength="40" hidden>
+                    <button id="agregar-categoria" class="btn-secundario" type="button">＋ Agregar</button>
+                </div>
+
+                <div class="botones">
+                    <button id="guardar-categorias" class="btn-principal" type="button">Guardar categorías</button>
+                    <button id="cerrar-categorias" class="btn-secundario" type="button">Cerrar</button>
+                </div>
+                <p id="categorias-guardado" class="guardado"></p>
+            </div>
         </details>
 
         <!-- Tablero: el resumen de la tienda. Cada tarjetita filtra la lista -->
@@ -127,7 +156,7 @@
         <button id="salir" class="btn-texto" type="button">Salir del panel</button>
     </section>
 
-    <script src="js/iconos.js?v=5"></script>
-    <script src="js/panel.js?v=5"></script>
+    <script src="js/iconos.js?v=9"></script>
+    <script src="js/panel.js?v=9"></script>
 </body>
 </html>
