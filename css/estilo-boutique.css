@@ -1,0 +1,192 @@
+/* =====================================================================
+   PIEZAS NUEVAS + LOOK "BOUTIQUE"
+   - La 1.ª parte sirve para TODAS las tiendas (forma de la foto, franja,
+     segunda foto al pasar el mouse).
+   - La 2.ª parte solo se activa si config.js dice estilo: "boutique"
+     (config.js le pone la clase .estilo-boutique a <html>).
+   Inspiración: tiendas de moda (fotos altas, sin cajas, letras finas,
+   barra negra y franja palo rosa).
+   ===================================================================== */
+
+/* ---------- 1. Para todas las tiendas ---------- */
+:root { --color-acento: #F0F0F0; --color-barra: var(--color-texto); --fuente-titulos: var(--fuente); }
+
+.foto { aspect-ratio: var(--formato-foto, 1 / 1); overflow: hidden; }
+.foto img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Franja de anuncio, arriba de todo */
+.anuncio {
+  margin: 0;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  background: var(--color-acento);
+  color: var(--color-texto);
+}
+.anuncio[hidden] { display: none; }
+
+/* Franja de beneficios (pago, envíos, tallas, asesoría) */
+.beneficios {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);   /* celular: 2 y 2 */
+  gap: 24px 16px;
+  max-width: 1200px;
+  margin: 32px auto 0;
+  padding: 28px 16px;
+  text-align: center;
+  background: transparent;   /* mismo color del fondo de la página */
+}
+.beneficios[hidden] { display: none; }
+.beneficio__icono {
+  width: 40px; height: 40px;
+  fill: none; stroke: var(--color-texto); stroke-width: 1.4;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.beneficio h3 {
+  margin: 8px 0 4px;
+  font-size: 13px; letter-spacing: 1px; text-transform: uppercase;
+}
+.beneficio p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--color-gris); }
+@media (min-width: 960px) {
+  .beneficios { grid-template-columns: repeat(4, 1fr); padding: 40px 24px; margin-top: 48px; }
+  .beneficio__icono { width: 52px; height: 52px; }
+}
+
+/* "Ver más" reacciona al mouse igual que los chips */
+.ver-mas { transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease; }
+@media (hover: hover) {
+  .ver-mas:hover { transform: scale(1.06); background: var(--color-texto); color: var(--color-blanco); }
+}
+
+/* Botón redondo de WhatsApp, abajo a la derecha */
+.wa-flotante {
+  position: fixed; right: 16px; bottom: 16px; z-index: 20;
+  display: grid; place-items: center;
+  width: 56px; height: 56px;
+  border-radius: 50%;
+  background: var(--color-whatsapp);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease;
+}
+.wa-flotante[hidden] { display: none; }
+.wa-flotante svg { width: 32px; height: 32px; }
+@media (hover: hover) { .wa-flotante:hover { transform: scale(1.1); } }
+/* Si está WhatsApp, el carrito y el avisito suben para no chocar */
+body:has(.wa-flotante:not([hidden])) .carrito-flotante { bottom: 92px; }
+body:has(.wa-flotante:not([hidden])) .aviso-flotante { bottom: 168px; }
+.carrito-flotante__globo[hidden] { display: none; }
+
+/* 2.ª foto: escondida encima de la 1.ª; aparece con el mouse (solo PC) */
+.foto__segunda {
+  position: absolute; inset: 0;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+@media (hover: hover) {
+  .tarjeta:hover .foto__segunda { opacity: 1; }
+}
+
+/* ---------- 2. Look "boutique" ---------- */
+.estilo-boutique {
+  --radio-tarjeta: 0;
+  --radio-foto: 2px;
+  --radio-etiqueta: 0;
+  --sombra-tarjeta: none;
+}
+
+/* Cabecera: nombre con letra elegante */
+.estilo-boutique header { border-bottom: none; padding: 12px 16px; }
+.estilo-boutique header .marca {
+  font-family: var(--fuente-titulos);
+  font-weight: 600;
+  letter-spacing: 1px;
+  font-size: clamp(40px, 13vw, 56px);   /* grande, pero entra en celulares chicos */
+  line-height: 1.05;
+}
+/* Eslogan: en rosa viejo y más firme, porque es lo que significa la marca */
+.estilo-boutique .eslogan {
+  color: var(--color-primario);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 3px;
+  margin-top: 4px;
+}
+@media (min-width: 960px) {
+  .estilo-boutique header .marca { font-size: 84px; }
+  .estilo-boutique .eslogan { font-size: 17px; letter-spacing: 5px; }
+}
+
+/* Todo recto: buscador, menú, chips y botones sin esquinas redondas
+   (la ✕ y las flechas de la galería siguen redondas) */
+.estilo-boutique { --radio-chip: 0; }
+.estilo-boutique .detalle__cerrar,
+.estilo-boutique .galeria__flecha { border-radius: 50%; }
+
+/* Barra de color con el buscador (colores.barra: gris fantasma en Sileliz) */
+.estilo-boutique .barra-fija {
+  background: var(--color-barra);
+  border-bottom: none;
+}
+.estilo-boutique .barra-fija .buscador,
+.estilo-boutique .barra-fija .btn-categoria {
+  border-color: transparent;
+}
+
+/* Chips de categoría: rectos, en mayúsculas finas */
+.estilo-boutique .chip {
+  border-radius: 0;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 8px 14px;
+}
+.estilo-boutique .filtros { padding-top: 6px; }
+
+/* Tarjetas: sin caja, solo la foto alta y el texto centrado debajo */
+.estilo-boutique .tarjeta {
+  background: transparent;
+  padding: 0;
+  text-align: center;
+}
+.estilo-boutique .tarjeta .foto { margin-bottom: 10px; }
+.estilo-boutique .tarjeta h2 {
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.3px;
+  margin-bottom: 2px;
+}
+.estilo-boutique .tarjeta .precio { font-size: 15px; }
+@media (hover: hover) {
+  /* en boutique no se agranda la tarjeta: la foto hace un zoom suave */
+  .estilo-boutique .tarjeta:hover { transform: none; box-shadow: none; }
+}
+
+/* Etiquetas Oferta / Nuevo: rectas, en mayúsculas */
+.estilo-boutique .etiqueta {
+  border-radius: 0;
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 4px 8px;
+}
+
+/* Detalle: nombre con la letra elegante */
+.estilo-boutique .detalle__cuerpo h2 {
+  font-family: var(--fuente-titulos);
+  font-size: 26px;
+  font-weight: 600;
+}
+.estilo-boutique .btn-agregar,
+.estilo-boutique .btn-whatsapp,
+.estilo-boutique .ver-mas { border-radius: 0; letter-spacing: 1px; text-transform: uppercase; font-size: 14px; }
+
+/* Pie de página del color de la barra */
+.estilo-boutique footer {
+  background: var(--color-barra);
+  color: var(--color-texto);
+}
+.estilo-boutique .beneficios + footer { margin-top: 0; }
+.estilo-boutique footer p { margin: 0; padding: 20px 16px; }

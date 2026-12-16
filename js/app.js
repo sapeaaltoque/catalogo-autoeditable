@@ -11,6 +11,37 @@ document.querySelector(".marca__nombre").textContent = CONFIG.nombre;
 document.querySelector(".eslogan").textContent = CONFIG.eslogan;
 document.getElementById("pie-anio").textContent = new Date().getFullYear();
 document.querySelector(".pie-tienda").textContent = CONFIG.nombre;
+if (CONFIG.anuncio) {
+  document.getElementById("anuncio").textContent = CONFIG.anuncio;
+  document.getElementById("anuncio").hidden = false;
+}
+
+// Franja de beneficios: íconos dibujados con líneas (SVG), sin imágenes
+const ICONOS = {
+  pago: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  envio: '<path d="M2 7h11v9H2zM13 10h4l3 3v3h-7"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  talla: '<path d="M8 3l-5 3 2 4 2-1v12h10V9l2 1 2-4-5-3a3 3 0 0 1-8 0z"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8M8 13h5"/>',
+  peru: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M9 5v14M15 5v14"/>',
+  corazon: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+};
+if (CONFIG.beneficios && CONFIG.beneficios.length) {
+  const caja = document.getElementById("beneficios");
+  caja.innerHTML = CONFIG.beneficios.map(b => `
+    <div class="beneficio">
+      <svg class="beneficio__icono" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[b.icono] || ICONOS.corazon}</svg>
+      <h3>${b.titulo}</h3>
+      <p>${b.texto}</p>
+    </div>`).join("");
+  caja.hidden = false;
+}
+
+// Botón flotante de WhatsApp: consulta general (no es un pedido, no se anota)
+if (CONFIG.whatsappFlotante !== false) {
+  const wa = document.getElementById("wa-flotante");
+  wa.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(`Hola ${TIENDA}, tengo una consulta 😊`)}`;
+  wa.hidden = false;
+}
 
 // ===== 0. LA "MEMORIA" DEL CATÁLOGO =====
 // Aquí guardamos lo que llegó de la hoja y lo que la clienta eligió.
@@ -168,7 +199,7 @@ function mostrarProductos(lista) {
       // La tarjeta
       return `
         <article class="tarjeta" data-id="${p.id}">
-          <div class="foto">${fotoHTML(p, 400)}${etiqueta}</div>
+          <div class="foto">${fotoHTML(p, 400)}${segundaFotoHTML(p)}${etiqueta}</div>
           <h2>${p.nombre}</h2>
           ${precioHTML}
         </article>`;
@@ -191,7 +222,16 @@ function urlFoto(p, ancho) {
 // La misma receta, para cualquier link de Cloudinary
 function cocinar(url, ancho) {
   if (!url) return "";
-  return String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,ar_1:1,w_${ancho}/`);
+  // ar_ = forma de la foto (CONFIG.formatoFoto: "1:1" cuadrada o "3:4" alta)
+  return String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,ar_${CONFIG.formatoFoto},w_${ancho}/`);
+}
+
+// En PC, al pasar el mouse por la tarjeta se ve la 2.ª foto (si tiene).
+// Es como "voltear la prenda" sin abrirla.
+function segundaFotoHTML(p) {
+  const fotos = todasLasFotos(p);
+  if (fotos.length < 2) return "";
+  return `<img class="foto__segunda" src="${cocinar(fotos[1], 400)}" alt="" loading="lazy">`;
 }
 
 // Todas las fotos del producto: la principal + las extra (columna "fotos",
@@ -488,8 +528,10 @@ function revisarCarrito() {
 // 1. El botón flotante con el globito (reduce = ir sumando las cantidades)
 function dibujarBotonCarrito() {
   const total = carrito.reduce((suma, item) => suma + item.cantidad, 0);
-  document.getElementById("ver-carrito").hidden = total === 0;
+  // El carrito se ve siempre; el globito con el número solo si hay prendas
+  document.getElementById("ver-carrito").hidden = false;
   document.getElementById("carrito-cuenta").textContent = total;
+  document.getElementById("carrito-cuenta").hidden = total === 0;
 }
 
 // 2. Agregar desde el detalle. Si ya estaba esa misma talla y color, suma 1
@@ -531,7 +573,7 @@ function dibujarCarrito() {
   const enviar = document.getElementById("btn-enviar-carrito");
 
   if (carrito.length === 0) {
-    lista.innerHTML = `<p class="carrito__vacio">Tu carrito está vacío.</p>`;
+    lista.innerHTML = `<p class="carrito__vacio">Tu carrito está vacío. Abre una prenda, elige tu talla y toca «Agregar al carrito».</p>`;
     document.getElementById("carrito-total").textContent = "";
     enviar.classList.add("btn-whatsapp--apagado");
     enviar.removeAttribute("href");

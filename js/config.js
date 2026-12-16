@@ -25,17 +25,44 @@ const CONFIG = {
   // Letra(s) del código de pedido: "S" → S-K3J9Q (1 a 3 letras mayúsculas)
   prefijoPedido: "S",
 
+  // ----- Look del catálogo -----
+  // "clasico" = tarjetas redondeadas con sombra (el de siempre)
+  // "boutique" = estilo tienda de moda: fotos altas, sin bordes, letras finas,
+  //              franja de anuncio arriba y barra de color (colores.barra)
+  estilo: "boutique",
+  // Franja de arriba ("" = sin franja). Corto: se lee en el celular
+  anuncio: "Separa con el 50% · Envíos a todo el Perú",
+  // Letra de títulos (de Google Fonts). "" = la misma Inter de siempre
+  fuenteTitulos: "Cormorant Garamond",
+  // Forma de las fotos: "1:1" cuadrada o "3:4" alta (la de las tiendas de ropa)
+  formatoFoto: "3:4",
+
+  // Franja de beneficios sobre el pie ([] = sin franja). Hasta 4.
+  // icono: "pago", "envio", "talla", "chat", "peru" o "corazon"
+  beneficios: [
+    { icono: "pago",  titulo: "Paga fácil",            texto: "Yape, Plin, transferencia o link de pago. En Trujillo, también tarjeta y efectivo." },
+    { icono: "envio", titulo: "Envíos a todo el Perú", texto: "Recibe tu pedido sin salir de casa." },
+    { icono: "talla", titulo: "Tallas L a 3XL",        texto: "Más que una talla: moda pensada para ti." },
+    { icono: "chat",  titulo: "Te asesoramos",         texto: "Escríbenos por WhatsApp y te ayudamos a elegir tu talla." },
+  ],
+
+  // Botón redondo de WhatsApp abajo a la derecha (false = sin botón)
+  whatsappFlotante: true,
+
   // Imágenes (van en la carpeta img/)
   logo: "img/logo-sileliz.png",
   favicon: "img/favicon-sileliz.png",
 
   // Colores de la tienda (los de Figma). Pisan los de estilos.css
+  // Paleta "gris fantasma + rosados mate" (gusto de la dueña, 16 dic)
   colores: {
-    primario: "#E50010",   // ofertas, globitos, avisos
-    texto: "#111111",      // letras y botones negros
-    gris: "#8A8A8A",
-    fondo: "#F5F3EF",      // fondo de la página
-    borde: "#E5E5E5",
+    primario: "#A85C72",   // rosa viejo mate: ofertas, precios rebajados, globitos
+    acento: "#EAD3D8",     // palo rosa mate: franja de anuncio
+    barra: "#D9D7DA",      // gris fantasma mate: barra del buscador y pie
+    texto: "#3B3638",      // carbón suave (no negro puro): letras y botones
+    gris: "#756D70",       // textos secundarios
+    fondo: "#FAF8F8",      // fondo de la página (blanco apenas rosado)
+    borde: "#E7E1E3",
   },
 };
 
@@ -44,6 +71,21 @@ const CONFIG = {
 Object.entries(CONFIG.colores).forEach(([nombre, valor]) => {
   document.documentElement.style.setProperty(`--color-${nombre}`, valor);
 });
+// Valores por defecto si la ficha no los trae
+CONFIG.estilo = CONFIG.estilo || "clasico";
+CONFIG.formatoFoto = CONFIG.formatoFoto || "1:1";
+
+// La forma de las fotos y la letra de títulos
+document.documentElement.style.setProperty("--formato-foto", CONFIG.formatoFoto.replace(":", " / "));
+document.documentElement.classList.add(`estilo-${CONFIG.estilo}`);
+if (CONFIG.fuenteTitulos) {
+  const letra = document.createElement("link");
+  letra.rel = "stylesheet";
+  letra.href = `https://fonts.googleapis.com/css2?family=${CONFIG.fuenteTitulos.replace(/ /g, "+")}:wght@500;600;700&display=swap`;
+  document.head.appendChild(letra);
+  document.documentElement.style.setProperty("--fuente-titulos", `"${CONFIG.fuenteTitulos}", serif`);
+}
+
 const icono = document.createElement("link");
 icono.rel = "icon";
 icono.href = CONFIG.favicon;
