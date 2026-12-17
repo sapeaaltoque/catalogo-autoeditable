@@ -68,34 +68,63 @@ function doPost(e) {
       return responder({ ok: true });
     }
 
-    // 1. Portero: la clave vive escondida en las Propiedades del script,
+    // 1. Portero: las claves viven escondidas en las Propiedades del script,
     //    NO en el código (el código está público en GitHub).
-    const claveReal = PropertiesService.getScriptProperties().getProperty("CLAVE");
-    if (!claveReal || sobre.clave !== claveReal) {
+    //    CLAVE = administrador (dueña) · CLAVE_AYUDANTE = ayudante de tienda
+    const rol = rolDe(sobre.clave);
+    if (!rol) {
       return responder({ ok: false, error: "Clave incorrecta" });
     }
+    // 2. Cosas que SOLO el administrador puede hacer. El portero revisa aquí,
+    //    en el servidor: esconder botones en el panel no basta (es como esconder
+    //    la llave debajo de la alfombra; la caja fuerte es esto).
+    if (rol !== "admin" && SOLO_ADMIN.indexOf(sobre.accion) > -1) {
+      return responder({ ok: false, error: "Solo el administrador puede hacer esto" });
+    }
 
-    // 2. ¿Qué quiere hacer?
+    // 3. ¿Qué quiere hacer?
     switch (sobre.accion) {
       case "probarClave":
-        return responder({ ok: true });
+        return responder({ ok: true, rol: rol });
       case "guardarProducto":
+        // El ayudante NO cambia precios ni ofertas (sí nombre, tallas, stock, fotos y costo)
+        if (rol !== "admin" && sobre.producto) {
+          delete sobre.producto.precio;
+          delete sobre.producto.precio_oferta;
+          // El costo lo pone UNA sola vez: si ya tiene, no se puede cambiar (solo la dueña)
+          if ("costo" in sobre.producto && listarCostos()[sobre.id] !== "") delete sobre.producto.costo;
+        }
         guardarProducto(sobre);
         return responder({ ok: true });
       case "crearProducto":
         return responder({ ok: true, id: crearProducto(sobre) });
       case "firmarSubida":
         return responder(firmarSubida(sobre.id, sobre.carpeta));
-      case "listarCostos":
-        return responder({ ok: true, costos: listarCostos() });
-      case "listarPedidos":
+      case "listarCostos": {
+        const costos = listarCostos();
+        // Al ayudante solo le decimos SI tiene costo (true), nunca cuánto
+        if (rol !== "admin") Object.keys(costos).forEach((id) => { costos[id] = costos[id] === "" ? "" : true; });
+        return responder({ ok: true, costos: costos });
+      }
+      case "listarPedidos": {
         hojaPedidos();                       // la crea si todavía no existe
-        return responder({ ok: true, pedidos: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Pedidos") });
+        const filas = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Pedidos");
+        // Al ayudante le llegan los pedidos SIN el costo (así no puede sacar la ganancia)
+        if (rol !== "admin") filas.forEach((f) => { delete f.costo; });
+        return responder({ ok: true, pedidos: filas });
+      }
       case "actualizarPedido":
         actualizarPedido(sobre);
         return responder({ ok: true });
+      case "darDeBaja":
+        return responder({ ok: true, stock: darDeBaja(sobre.baja) });
+      case "listarBajas":
+        return responder({ ok: true, bajas: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Bajas") });
       case "guardarCategorias":
         guardarCategorias(sobre.categorias);
+        return responder({ ok: true });
+      case "agregarCategoria":
+        agregarCategoria(sobre.categoria, sobre.grupo);
         return responder({ ok: true });
       default:
         return responder({ ok: false, error: "Acción desconocida" });
@@ -107,7 +136,39 @@ function doPost(e) {
   }
 }
 
+// ===================== ROLES: ADMINISTRADOR Y AYUDANTE =====================
+// Dos llaves para la misma puerta: la de la dueña abre todo; la del ayudante,
+// solo lo del día a día. Si CLAVE_AYUDANTE no existe, solo entra la dueña.
+const SOLO_ADMIN = ["darDeBaja", "listarBajas", "guardarCategorias"];
+
+function rolDe(clave) {
+  const propiedades = PropertiesService.getScriptProperties();
+  const admin = propiedades.getProperty("CLAVE");
+  const ayudante = propiedades.getProperty("CLAVE_AYUDANTE");
+  if (!clave) return "";
+  if (admin && clave === admin) return "admin";
+  if (ayudante && clave === ayudante) return "ayudante";
+  return "";
+}
+
 // ===================== CATEGORÍAS Y GRUPOS =====================
+// Agrega UNA categoría al final de su grupo (si no existía). La usa "Otra…"
+// al crear o editar un producto: así el ayudante no reescribe la lista entera.
+function agregarCategoria(categoria, grupo) {
+  const limpio = (t) => String(t || "").trim().slice(0, 40);
+  categoria = limpio(categoria);
+  grupo = limpio(grupo);
+  if (!categoria || !grupo) throw new Error("Falta la categoría o su grupo");
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let hoja = libro.getSheetByName("Categorias");
+  if (!hoja) {
+    hoja = libro.insertSheet("Categorias");
+    hoja.appendRow(["categoria", "grupo"]);
+  }
+  const ya = leerPestana(libro, "Categorias").some((f) => String(f.categoria) === categoria);
+  if (!ya) hoja.appendRow([categoria, grupo]);
+}
+
 // El panel manda la lista COMPLETA [{categoria, grupo}, ...] en el orden
 // que quiere la dueña, y la pestaña "Categorias" se reescribe entera.
 // (como pasar en limpio una lista: más simple que tachar y corregir)
@@ -229,12 +290,14 @@ function crearProducto(sobre) {
   // ----- 2. Fila nueva en Productos -----
   const hojaP = libro.getSheetByName("Productos");
   columna(hojaP, "costo");                       // la crea si todavía no existe
+  columna(hojaP, "fecha_ingreso");               // para saber cuánto tiempo lleva en tienda
   const ultima = hojaP.getLastRow();
   agregarFila(hojaP, {
     costo: p.costo === "" || p.costo === undefined ? "" : Number(p.costo),
     id: id, nombre: p.nombre, categoria: p.categoria, precio: Number(p.precio),
     precio_oferta: "", foto_url: p.foto_url || "", descripcion: p.descripcion || "",
     visible: p.visible === true, destacado: p.destacado === true,
+    fecha_ingreso: new Date(),
   });
   // Copia el "formato" de la fila de arriba (así visible/destacado salen como casillas)
   const ancho = hojaP.getLastColumn();
@@ -287,7 +350,7 @@ function firmarSubida(nombreFoto, carpeta) {
 // y todas comparten el mismo pedido_id (como los renglones de una boleta).
 const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla", "color",
   "cantidad", "precio", "costo", "estado", "fecha_pago", "cliente", "celular", "notas", "stock_descontado",
-  "adelanto", "fecha_limite", "fecha_cancelado"];
+  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado"];
 
 // Estados en los que la prenda YA NO está disponible para otra clienta
 const ESTADOS_SIN_STOCK = ["Separado", "Pagado", "Entregado"];
@@ -379,6 +442,11 @@ function actualizarPedido(sobre) {
         if (costo !== undefined && costo !== "") celdaCosto.setValue(costo);
       }
     }
+    // Cuándo se separó: la "Caja de hoy" cuenta los adelantos cobrados hoy
+    if (sobre.cambios.estado === "Separado") {
+      const celdaSep = hoja.getRange(fila, columna(hoja, "fecha_separado"));
+      if (!celdaSep.getValue()) celdaSep.setValue(new Date());
+    }
     // Separar también saca la prenda del stock: queda guardada para esa clienta
     if (ESTADOS_SIN_STOCK.indexOf(sobre.cambios.estado) > -1 && !yaDescontado) {
       if (moverStock(hoja, fila, -1)) celdaDescontado.setValue(true);
@@ -408,6 +476,44 @@ function moverStock(hoja, fila, signo) {
   const celdaStock = hojaV.getRange(i + 1, t.indexOf("stock") + 1);
   celdaStock.setValue(Math.max(0, Number(celdaStock.getValue()) + signo * cantidad));
   return true;
+}
+
+// ===================== BAJAS (dañada, perdida, regalo...) =====================
+// Saca prendas del stock SIN venderlas y anota cuánto costaron: eso es pérdida.
+// Pestaña "Bajas" (se crea sola): fecha | producto_id | producto | talla | color | cantidad | costo | motivo
+const MOTIVOS_BAJA = ["Dañada", "Perdida", "Regalo o muestra", "Otro"];
+
+function darDeBaja(b) {
+  if (!b || MOTIVOS_BAJA.indexOf(b.motivo) === -1) throw new Error("Motivo inválido");
+  const cantidad = Math.floor(Number(b.cantidad));
+  if (!(cantidad >= 1 && cantidad <= 100)) throw new Error("Cantidad inválida");
+
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const producto = leerPestana(libro, "Productos").find((p) => String(p.id) === String(b.producto_id));
+  if (!producto) throw new Error("No existe el producto " + b.producto_id);
+
+  // Buscamos la talla/color y bajamos su stock
+  const hojaV = libro.getSheetByName("Variantes");
+  const filasV = hojaV.getDataRange().getValues();
+  const t = filasV[0];
+  const i = filasV.findIndex((f, k) => k > 0 &&
+    String(f[t.indexOf("producto_id")]) === String(b.producto_id) &&
+    String(f[t.indexOf("talla")]) === String(b.talla) &&
+    String(f[t.indexOf("color")]) === String(b.color));
+  if (i === -1) throw new Error("No existe esa talla/color");
+  const celda = hojaV.getRange(i + 1, t.indexOf("stock") + 1);
+  const stock = Number(celda.getValue()) || 0;
+  if (cantidad > stock) throw new Error("Solo hay " + stock + " en stock");
+  celda.setValue(stock - cantidad);
+
+  // Anotamos la baja con el costo de HOY (queda congelado, como en las ventas)
+  const hojaB = libro.getSheetByName("Bajas") || libro.insertSheet("Bajas");
+  if (hojaB.getLastRow() === 0) {
+    hojaB.appendRow(["fecha", "producto_id", "producto", "talla", "color", "cantidad", "costo", "motivo"]);
+  }
+  hojaB.appendRow([new Date(), producto.id, producto.nombre, String(b.talla), String(b.color), cantidad,
+    producto.costo === "" || producto.costo === undefined ? "" : Number(producto.costo), b.motivo]);
+  return stock - cantidad;
 }
 
 // Con clave: { BL01: 25, ZA01: 30, ... } para el panel

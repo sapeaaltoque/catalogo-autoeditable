@@ -9,6 +9,12 @@ document.querySelector(".panel-tienda").textContent = CONFIG.nombre;
 // para no pedirla cada vez. "Salir del panel" la borra.
 const BOLSILLO = `sapeaaltoque-clave-${CONFIG.id}`;   // una por tienda
 
+// Quién entró: "admin" (la dueña, ve todo) o "ayudante" (solo el día a día).
+// Lo decide el Apps Script según la clave; el panel solo esconde lo que no le toca.
+const BOLSILLO_ROL = `${BOLSILLO}-rol`;
+let ROL = "admin";
+const esAdmin = () => ROL === "admin";
+
 let productos = [];   // TODOS, también los ocultos (el panel sí los ve)
 
 // Tablero: qué "atajo" está prendido ("" = ninguno, se ven todos)
@@ -40,7 +46,7 @@ document.getElementById("form-clave").addEventListener("submit", async (evento) 
   if (respuesta.ok) {
     localStorage.setItem(BOLSILLO, clave);
     document.getElementById("puerta").hidden = true;
-    abrirPanel();
+    abrirPanel(respuesta.rol || "admin");
   } else {
     aviso.textContent = respuesta.error || "No se pudo entrar";
   }
@@ -49,6 +55,7 @@ document.getElementById("form-clave").addEventListener("submit", async (evento) 
 document.getElementById("salir").addEventListener("click", () => {
   if (!puedoSeguir()) return;
   localStorage.removeItem(BOLSILLO);
+  localStorage.removeItem(BOLSILLO_ROL);
   location.reload();
 });
 
@@ -68,7 +75,20 @@ async function enviar(datos, clave = localStorage.getItem(BOLSILLO)) {
 }
 
 // ===== 4. Abrir el panel: traer productos y dibujar la lista =====
-async function abrirPanel() {
+async function abrirPanel(rol) {
+  // ¿Quién es? Si no lo sabemos, le preguntamos al Apps Script con la clave guardada
+  if (!rol) {
+    const yo = await enviar({ accion: "probarClave" });
+    if (!yo.ok && yo.error === "Clave incorrecta") {     // le cambiaron la clave: a la puerta
+      localStorage.removeItem(BOLSILLO);
+      localStorage.removeItem(BOLSILLO_ROL);
+      location.reload();
+      return;
+    }
+    // Sin internet: usamos el último rol conocido (y si no hay, el más limitado)
+    rol = yo.ok ? (yo.rol || "admin") : (localStorage.getItem(BOLSILLO_ROL) || "ayudante");
+  }
+  aplicarRol(rol);
   document.getElementById("panel").hidden = false;
   const r = await fetch(URL_API);
   productos = await r.json();
@@ -82,6 +102,18 @@ async function abrirPanel() {
   dibujarCategorias();
   // La lista de categorías del formulario "Agregar", agrupada como en el catálogo
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
+}
+
+// Prende o apaga lo que ve cada rol. La clase "rol-ayudante" en el <body>
+// esconde (con CSS) todo lo que tenga la clase "solo-admin".
+function aplicarRol(rol) {
+  ROL = rol === "ayudante" ? "ayudante" : "admin";
+  localStorage.setItem(BOLSILLO_ROL, ROL);
+  document.body.classList.toggle("rol-ayudante", !esAdmin());
+  document.querySelector(".panel-titulo").textContent = esAdmin() ? "Panel administrativo" : "Panel del ayudante";
+  document.querySelector('[data-vista="ventas"]').innerHTML = esAdmin()
+    ? `${ico("grafico")} Ventas`
+    : `${ico("moneda")} Caja de hoy`;
 }
 
 // Los grupos de categorías (pestaña "Categorias"). Si no hay, salen de config.js
@@ -162,7 +194,8 @@ async function anotarCategoriaNueva(f) {
   const grupos = gruposActuales();
   const grupo = (f.categoria_grupo && f.categoria_grupo.value) || (grupos.length ? grupos[grupos.length - 1].nombre : "Otros");
   categoriasHoja.push({ categoria, grupo });
-  await enviar({ accion: "guardarCategorias", categorias: categoriasHoja });
+  // Solo agrega ESA categoría (no reescribe la lista): así también puede el ayudante
+  await enviar({ accion: "agregarCategoria", categoria, grupo });
   dibujarCategorias();
 }
 
@@ -330,6 +363,32 @@ function limpiar(texto) {
 // Cada pregunta es una función que dice true/false para un producto.
 // Las usamos 2 veces: para CONTAR (tablero) y para FILTRAR (lista).
 const stockDe = (p) => (p.variantes || []).reduce((s, v) => s + Number(v.stock || 0), 0);
+// ===== PRENDAS DORMIDAS =====
+// Manzanita: una prenda "dormida" lleva mucho tiempo en el colgador sin que
+// nadie la compre. Contamos los días desde su última venta (o desde que
+// entró a la tienda, si nunca se vendió). Pasado el límite, conviene liquidarla.
+const DIAS_DORMIDA = CONFIG.diasDormida || 90;
+
+// Última vez que se pagó una prenda de este producto (o null)
+function ultimaVenta(id) {
+  let ultima = null;
+  filasPedidos.forEach((f) => {
+    if (f.producto_id !== id || (f.estado !== "Pagado" && f.estado !== "Entregado")) return;
+    const cuando = new Date(f.fecha_pago || f.fecha);
+    if (!ultima || cuando > ultima) ultima = cuando;
+  });
+  return ultima;
+}
+function diasSinVender(p) {
+  const desde = ultimaVenta(p.id) || (p.fecha_ingreso ? new Date(p.fecha_ingreso) : null);
+  if (!desde || isNaN(desde)) return null;
+  return Math.floor((Date.now() - desde) / 86400000);
+}
+function esDormida(p) {
+  const dias = diasSinVender(p);
+  return p.visible && stockDe(p) > 0 && dias !== null && dias >= DIAS_DORMIDA;
+}
+
 const ATAJOS = {
   sinStock:  { texto: "Sin stock",       icono: "prohibido", cumple: (p) => p.visible && stockDe(p) === 0 },
   pocoStock: { texto: "Poco stock (≤2)", icono: "alerta", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
@@ -337,10 +396,12 @@ const ATAJOS = {
   sinCosto:  { texto: "Sin costo",       icono: "moneda", cumple: (p) => p.visible && (p.costo === "" || p.costo === undefined) },
   enOferta:  { texto: "En oferta",       icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio },
   ocultos:   { texto: "Ocultos",         icono: "oculto", cumple: (p) => !p.visible },
+  dormidas:  { texto: `Dormidas (+${DIAS_DORMIDA} días)`, icono: "reloj", cumple: (p) => esDormida(p) },
 };
 
 function dibujarTablero() {
   document.getElementById("tablero").innerHTML = Object.entries(ATAJOS)
+    .filter(([clave]) => esAdmin() || clave !== "dormidas")     // dormidas: solo la dueña
     .map(([clave, a]) => {
       const cuantos = productos.filter(a.cumple).length;   // filter + length = contar
       const activo = clave === filtroRapido ? "tablero__item--activo" : "";
@@ -420,16 +481,20 @@ function itemHTML(p) {
             <input name="categoria_nueva" type="text" placeholder="Nombre de la nueva categoría" hidden>
             <select name="categoria_grupo" hidden aria-label="Grupo de la nueva categoría"></select>
           </label>
-          <label class="campo">Precio (S/)
-            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio}" required>
+          <!-- readonly: el ayudante ve el precio pero no lo puede cambiar (el Apps Script tampoco lo deja) -->
+          <label class="campo">Precio (S/)${esAdmin() ? "" : ` ${ico("candado")}`}
+            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio}" required ${esAdmin() ? "" : "readonly"}>
           </label>
           <label class="campo">Precio oferta (vacío = sin oferta)
-            <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}">
+            <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}" ${esAdmin() ? "" : "readonly"}>
           </label>
-          <label class="campo">Costo (S/) ${ico("candado")} solo tú lo ves
-            <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${p.costo ?? ""}">
-          </label>
-          <p class="campo ganancia-hint">${gananciaTexto(p)}</p>
+          ${esAdmin() || p.costo === "" || p.costo === undefined ? `
+          <label class="campo">Costo (S/) ${ico("candado")} privado
+            <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${esAdmin() ? p.costo ?? "" : ""}">
+            ${esAdmin() ? "" : `<small class="costo-nota">Revísalo bien: una vez guardado ya no se puede cambiar</small>`}
+          </label>` : `
+          <p class="campo costo-listo">${ico("candado")} Costo ya registrado<small>Solo la dueña puede cambiarlo</small></p>`}
+          ${esAdmin() ? `<p class="campo ganancia-hint ${gananciaTexto(p).startsWith("⚠️") ? "ganancia-hint--pierde" : ""}">${gananciaTexto(p)}</p>` : ""}
           <label class="campo campo--ancho">Descripción
             <input name="descripcion" type="text" value="${esc(p.descripcion)}">
           </label>
@@ -447,9 +512,27 @@ function itemHTML(p) {
         </div>
         <button class="btn-texto btn-agregar-fila" type="button" data-accion="agregar-fila">+ Agregar talla o color</button>
 
+        <!-- Dar de baja: prendas que salen sin venderse (dañada, perdida, regalo). Cuenta como pérdida -->
+        ${esAdmin() && (p.variantes || []).some((v) => Number(v.stock) > 0) ? `
+        <details class="baja">
+          <summary>➖ Dar de baja (dañada, perdida, regalo…)</summary>
+          <div class="baja__caja">
+            <select class="baja__variante" aria-label="Talla y color">
+              ${(p.variantes || []).filter((v) => Number(v.stock) > 0).map((v) =>
+                `<option value="${esc(String(v.talla))}|${esc(String(v.color))}">${esc(String(v.talla))}${v.color ? " · " + esc(String(v.color)) : ""} (hay ${v.stock})</option>`).join("")}
+            </select>
+            <input class="baja__cantidad" type="number" min="1" value="1" inputmode="numeric" aria-label="Cantidad">
+            <select class="baja__motivo" aria-label="Motivo">
+              <option>Dañada</option><option>Perdida</option><option>Regalo o muestra</option><option>Otro</option>
+            </select>
+            <button class="btn-secundario" type="button" data-accion="baja">Confirmar baja</button>
+          </div>
+          <p class="baja__nota">Sale del stock y su costo se cuenta como pérdida en Ventas.</p>
+        </details>` : ""}
+
         <!-- Fotos: la principal + las extra (se ven deslizando en el catálogo) -->
-        <p class="subtitulo">Fotos</p>
-        <div class="fotos">
+        <p class="subtitulo subtitulo--centro">Fotos</p>
+        <div class="fotos fotos--centro">
           ${p.foto_url ? `<span class="foto-mini foto-mini--principal" style="background-image:url('${miniatura(p.foto_url, 160)}')" title="Principal"></span>` : ""}
           ${extras.map((u) => `
             <span class="foto-mini" data-url="${u}" style="background-image:url('${miniatura(u, 160)}')">
@@ -472,8 +555,8 @@ function itemHTML(p) {
 
         <div class="botones">
           <button class="btn-principal" type="submit">Guardar</button>
-          <button class="btn-secundario" type="button" data-accion="compartir">${ico("compartir")} Compartir</button>
-          <button class="btn-secundario" type="button" data-accion="cerrar">Cerrar</button>
+          <button class="btn-secundario btn-cerrar" type="button" data-accion="cerrar">Cerrar</button>
+          <button class="btn-secundario btn-icono" type="button" data-accion="compartir" aria-label="Compartir" title="Compartir el link de esta prenda">${ico("compartir")}</button>
         </div>
         <p class="guardado"></p>
       </form>
@@ -502,6 +585,36 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
   if (!boton) return;
   const form = boton.closest("form");
   const accion = boton.dataset.accion;
+  // Dar de baja: va directo a la hoja (no espera al botón Guardar)
+  if (accion === "baja") {
+    const caja = boton.closest(".baja");
+    const [talla, color] = caja.querySelector(".baja__variante").value.split("|");
+    const cantidad = Number(caja.querySelector(".baja__cantidad").value);
+    const motivo = caja.querySelector(".baja__motivo").value;
+    const id = boton.closest("[data-id]")?.dataset.id || form.dataset.id;
+    const mensaje = form.querySelector(".guardado");
+    if (!confirm(`¿Dar de baja ${cantidad} prenda(s) ${talla}${color ? " · " + color : ""} por "${motivo}"? Sale del stock.`)) return;
+    boton.disabled = true;
+    const r = await enviar({ accion: "darDeBaja", baja: { producto_id: id, talla, color, cantidad, motivo } });
+    boton.disabled = false;
+    if (!r.ok) { mensaje.className = "guardado guardado--error"; mensaje.textContent = r.error || "No se pudo dar de baja."; return; }
+    const prod = productos.find((x) => x.id === id);
+    const v = prod.variantes.find((x) => String(x.talla) === talla && String(x.color) === color);
+    if (v) v.stock = r.stock;
+    // En pantalla: cambiamos el número de esa fila (sin borrar otros cambios que tenga sin guardar)
+    form.querySelectorAll(".variante").forEach((fila) => {
+      if (fila.querySelector(".v-talla").value === talla && fila.querySelector(".v-color").value === color) {
+        fila.querySelector(".v-stock").value = r.stock;
+      }
+    });
+    const opcion = caja.querySelector(".baja__variante").selectedOptions[0];
+    opcion.textContent = opcion.textContent.replace(/\(hay \d+\)/, `(hay ${r.stock})`);
+    bajas = null;                          // el reporte de Ventas la volverá a leer
+    dibujarTablero();
+    mensaje.className = "guardado guardado--ok";
+    mensaje.textContent = `✓ Baja anotada: ${cantidad} × ${talla}${color ? " · " + color : ""} (${motivo}). Stock ahora: ${r.stock}.`;
+    return;
+  }
   // Cerrar: si tocó algo, pregunta; si acepta, se descartan los cambios (se redibuja limpio)
   if (accion === "cerrar") {
     if (!form.dataset.sucio) { boton.closest("details").open = false; return; }
@@ -555,8 +668,11 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     precio_oferta: oferta === "" ? "" : Number(oferta),
     visible: f.visible.checked,
     destacado: f.destacado.checked,
-    costo: f.costo.value === "" ? "" : Number(f.costo.value),
   };
+  // Costo: si la cajita no está (ayudante con costo ya puesto), no se manda
+  if (f.costo) cambios.costo = f.costo.value === "" ? "" : Number(f.costo.value);
+  // El ayudante no cambia precios: ni los mandamos (y el Apps Script igual los ignora)
+  if (!esAdmin()) { delete cambios.precio; delete cambios.precio_oferta; }
   // Las filas de tallas → lista de variantes (las que no tienen talla se ignoran)
   const variantes = [...form.querySelectorAll(".variante")]
     .map((fila) => ({
@@ -817,7 +933,10 @@ document.querySelector(".pestanas").addEventListener("click", (evento) => {
   document.getElementById("vista-pedidos").hidden = vista !== "pedidos";
   document.getElementById("vista-ventas").hidden = vista !== "ventas";
   if (vista === "pedidos") cargarPedidos();     // siempre traemos lo último
-  if (vista === "ventas") cargarPedidos().then(dibujarVentas);
+  if (vista === "ventas") {
+    // El ayudante solo ve la Caja de hoy: no necesita (ni puede pedir) las bajas
+    (esAdmin() ? Promise.all([cargarPedidos(), cargarBajas()]) : cargarPedidos()).then(dibujarVentas);
+  }
 });
 
 // =====================================================================
@@ -898,6 +1017,7 @@ async function cargarPedidos() {
   // sort: el más nuevo arriba (como los chats de WhatsApp)
   pedidos = Object.values(boletas).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
   dibujarPedidos();
+  dibujarTablero();     // "Dormidas" depende de cuándo se vendió cada prenda
 }
 
 function dibujarPedidos() {
@@ -926,7 +1046,8 @@ function dibujarPedidos() {
     ["reloj", separados.length, "Separados", `S/ ${porCobrar.toFixed(2)} por cobrar${vencidos ? ` · ${vencidos} vencido${vencidos === 1 ? "" : "s"}` : ""}`],
     ["caja", pedidos.filter((p) => p.estado === "Pagado").length, "Pagados por entregar", ""],
     ["moneda", `S/ ${vendido.toFixed(2)}`, "Vendido este mes", ""],
-  ].map(([icono, numero, texto, extra]) => `
+  ].filter(([, , texto]) => esAdmin() || texto !== "Vendido este mes")   // lo del mes: solo la dueña
+   .map(([icono, numero, texto, extra]) => `
     <div class="tablero__item tablero__item--fijo">
       <span class="tablero__numero">${icoBurbuja(icono)} ${numero}</span>
       <span class="tablero__texto">${texto}</span>
@@ -1113,6 +1234,7 @@ document.getElementById("lista-pedidos").addEventListener("change", (evento) => 
 // se vuelve a dibujar limpio y el post-it desaparece solo.
 // =====================================================================
 function marcarSucio(elemento) {
+  if (elemento.closest(".baja")) return;              // dar de baja se guarda aparte, al toque
   const form = elemento.closest("form.editar");
   if (!form || form.dataset.sucio) return;           // ya estaba marcado
   form.dataset.sucio = "1";
@@ -1144,11 +1266,26 @@ window.addEventListener("beforeunload", (evento) => {
 
 // "Ganas S/ 24.00 por prenda (49%)" debajo del costo
 function gananciaTexto(p) {
-  if (p.costo === "" || p.costo === undefined) return "Pon el costo para ver tu ganancia";
-  const venta = p.precio_oferta !== "" && p.precio_oferta < p.precio ? p.precio_oferta : p.precio;
+  if (p.costo === "" || p.costo === undefined || p.costo === null) return "Pon el costo para ver tu ganancia";
+  const oferta = p.precio_oferta === "" || p.precio_oferta === undefined ? NaN : Number(p.precio_oferta);
+  const precio = Number(p.precio);
+  const venta = oferta < precio ? oferta : precio;
   const gana = venta - Number(p.costo);
-  return `${gana >= 0 ? "Ganas" : "Pierdes"} S/ ${Math.abs(gana).toFixed(2)} por prenda (${Math.round((gana / venta) * 100)}%)`;
+  if (!(venta > 0)) return "";
+  // Liquidación: vender por debajo del costo es pérdida (a veces conviene, pero que se vea)
+  if (gana < 0) return `⚠️ Liquidación: pierdes S/ ${Math.abs(gana).toFixed(2)} por prenda, pero recuperas S/ ${venta.toFixed(2)} que estaban guardados en ropa`;
+  return `Ganas S/ ${gana.toFixed(2)} por prenda (${Math.round((gana / venta) * 100)}%)`;
 }
+
+// El aviso de ganancia/pérdida se recalcula mientras escribe precio, oferta o costo
+document.getElementById("lista").addEventListener("input", (evento) => {
+  if (!["precio", "precio_oferta", "costo"].includes(evento.target.name)) return;
+  const f = evento.target.form.elements;
+  const hint = evento.target.form.querySelector(".ganancia-hint");
+  if (!hint) return;                     // el ayudante no ve la ganancia
+  hint.textContent = gananciaTexto({ precio: f.precio.value, precio_oferta: f.precio_oferta.value, costo: f.costo.value });
+  hint.classList.toggle("ganancia-hint--pierde", hint.textContent.startsWith("⚠️"));
+});
 
 // =====================================================================
 // ===== VENTAS: cuánto se vendió y cuánto se ganó =====
@@ -1161,6 +1298,34 @@ function gananciaTexto(p) {
 // Ganancia = lo que pagaron − lo que te costó (sin gastos como pasajes o alquiler).
 // =====================================================================
 let periodoElegido = "semana";
+
+// Bajas (pestaña "Bajas"): se leen una vez y se guardan aquí. null = volver a leer
+let bajas = null;
+async function cargarBajas() {
+  if (bajas) return;
+  const r = await enviar({ accion: "listarBajas" });
+  bajas = r.ok ? r.bajas : [];
+}
+function bajasDe([desde, hasta]) {
+  return (bajas || [])
+    .map((b) => ({ ...b, cantidad: Number(b.cantidad) || 1, cuando: new Date(b.fecha),
+      perdida: b.costo === "" || b.costo === undefined ? 0 : Number(b.costo) * (Number(b.cantidad) || 1),
+      sinCosto: b.costo === "" || b.costo === undefined }))
+    .filter((b) => b.cuando >= desde && b.cuando < hasta);
+}
+
+// Mercadería en tienda: lo que costó todo lo que queda en los colgadores
+function mercaderia() {
+  let plata = 0, prendas = 0, sinCosto = 0;
+  productos.forEach((p) => {
+    const stock = stockDe(p);
+    if (!stock) return;
+    prendas += stock;
+    if (p.costo === "" || p.costo === undefined || p.costo === null) sinCosto += stock;
+    else plata += Number(p.costo) * stock;
+  });
+  return { soles: plata, prendas, sinCosto };
+}
 
 function rangoDe(periodo, atras = 0) {
   const hoy = new Date();
@@ -1226,6 +1391,12 @@ function comparar(ahora, antes) {
 const soles = (n) => `S/ ${n.toFixed(2)}`;
 
 function dibujarVentas() {
+  // Ayudante: solo la Caja de hoy (sin costo, ganancia ni cuadre)
+  if (!esAdmin()) {
+    document.getElementById("periodos").innerHTML = "";
+    document.getElementById("ventas-resumen").innerHTML = cajaHTML();
+    return;
+  }
   document.getElementById("periodos").innerHTML = Object.entries(PERIODOS).map(([clave, p]) =>
     `<button class="chip ${clave === periodoElegido ? "chip--activo" : ""}" type="button" data-periodo="${clave}">${p.texto}</button>`
   ).join("");
@@ -1256,6 +1427,7 @@ function dibujarVentas() {
   const dias = Object.values(porDia).sort((a, b) => b.fecha - a.fecha);
 
   document.getElementById("ventas-resumen").innerHTML = `
+    ${periodoElegido === "hoy" ? cajaHTML() : ""}
     <div class="balance ${gano ? "balance--gana" : "balance--pierde"}">
       <span class="balance__titulo">${gano ? "Ganancia" : "Pérdida"} · ${PERIODOS[periodoElegido].texto.toLowerCase()}</span>
       <span class="balance__numero">${soles(Math.abs(ahora.ganancia))}</span>
@@ -1290,7 +1462,58 @@ function dibujarVentas() {
           ${dias.map((d) => `<li><span>${d.dia}</span><span>${soles(d.venta)} · <b>${soles(d.ganancia)}</b></span></li>`).join("")}
         </ul>` : ""}
     `}
+    ${cuadreHTML(ahora)}
     <p class="pedido__ayuda">Ganancia = lo que pagaron − lo que te costó la prenda. No incluye otros gastos (pasajes, bolsas, alquiler).</p>`;
+}
+
+// ===== CUADRE: ganancia − pérdidas, mercadería y dormidas =====
+// Manzanita: la plata de la tienda está en 2 bolsillos. Uno es el EFECTIVO
+// que entra con cada venta; el otro es la ROPA en los colgadores (plata
+// "guardada"). Liquidar o dar de baja mueve plata entre bolsillos con pérdida.
+function cuadreHTML(ahora) {
+  const rango = rangoDe(periodoElegido);
+  const listaBajas = bajasDe(rango);
+  const perdidaBajas = listaBajas.reduce((s, b) => s + b.perdida, 0);
+  // Liquidaciones: ventas por debajo del costo (ya están dentro de la ganancia; aquí solo se muestran)
+  const liquidadas = ventasDe(rango).filter((v) => v.tieneCosto && v.venta < v.costo);
+  const perdidaLiquidacion = liquidadas.reduce((s, v) => s + (v.costo - v.venta), 0);
+  const resultado = ahora.ganancia - perdidaBajas;
+  const m = mercaderia();
+  const dormidas = productos.filter(esDormida)
+    .map((p) => ({ p, dias: diasSinVender(p), stock: stockDe(p),
+      plata: p.costo === "" || p.costo === undefined ? null : Number(p.costo) * stockDe(p) }))
+    .sort((a, b) => b.dias - a.dias);
+  const plataDormida = dormidas.reduce((s, d) => s + (d.plata || 0), 0);
+  const periodo = PERIODOS[periodoElegido].texto.toLowerCase();
+
+  return `
+    <p class="subtitulo">${ico("calendario")} Cuadre · ${periodo}</p>
+    <ul class="boleta cuadre">
+      <li><span>Ganancia de lo vendido</span><b>${soles(ahora.ganancia)}</b></li>
+      ${liquidadas.length ? `<li class="cuadre__nota"><span>· incluye ${liquidadas.reduce((s, v) => s + v.cantidad, 0)} prenda(s) liquidada(s) bajo costo</span><span>−${soles(perdidaLiquidacion)}</span></li>` : ""}
+      <li><span>Bajas (dañadas, perdidas, regalos) · ${listaBajas.reduce((s, b) => s + b.cantidad, 0)} prenda(s)</span><b>−${soles(perdidaBajas)}</b></li>
+      <li class="cuadre__total"><span>Resultado real</span><b class="${resultado >= 0 ? "texto-gana" : "texto-pierde"}">${resultado < 0 ? "−" : ""}${soles(Math.abs(resultado))}</b></li>
+    </ul>
+    ${listaBajas.some((b) => b.sinCosto) ? `<p class="aviso-costo">${ico("alerta")} Hay bajas de prendas sin costo: no se cuentan en la pérdida.</p>` : ""}
+
+    <div class="tablero">
+      <div class="tablero__item tablero__item--fijo">
+        <span class="tablero__numero">${icoBurbuja("caja")} ${soles(m.soles)}</span>
+        <span class="tablero__texto">Mercadería en tienda</span>
+        <span class="tablero__extra">${m.prendas} prendas al costo${m.sinCosto ? ` · ${m.sinCosto} sin costo (no suman)` : ""}</span>
+      </div>
+      <div class="tablero__item tablero__item--fijo">
+        <span class="tablero__numero">${icoBurbuja("reloj")} ${dormidas.length}</span>
+        <span class="tablero__texto">Dormidas (+${DIAS_DORMIDA} días)</span>
+        <span class="tablero__extra">${soles(plataDormida)} parados en ropa</span>
+      </div>
+    </div>
+    <p class="pedido__ayuda">La mercadería no es pérdida: es plata guardada en ropa. Cada venta la vuelve efectivo. Las <b>dormidas</b> llevan más de ${DIAS_DORMIDA} días sin venderse: ponerlas en oferta a tiempo evita liquidarlas después a menor precio.</p>
+    ${dormidas.length ? `
+      <ul class="boleta">
+        <li class="boleta__cabecera"><span>Prenda dormida</span><span>Días · stock</span></li>
+        ${dormidas.slice(0, 10).map((d) => `<li><span>${esc(d.p.nombre)}</span><span>${d.dias} d · ${d.stock}</span></li>`).join("")}
+      </ul>` : ""}`;
 }
 
 document.getElementById("periodos").addEventListener("click", (evento) => {
@@ -1299,3 +1522,64 @@ document.getElementById("periodos").addEventListener("click", (evento) => {
   periodoElegido = chip.dataset.periodo;
   dibujarVentas();
 });
+
+// =====================================================================
+// ===== CAJA DE HOY: para cuadrar la plata al cerrar la tienda =====
+// Manzanita: al final del día cuentas los billetes del cajón (y los Yape,
+// Plin, tarjeta...). Este número es lo que DEBERÍA haber entrado hoy según
+// los pedidos del panel. Si no cuadra, falta anotar algo o falta plata.
+// Qué cuenta:
+//  · Pedidos pagados hoy (Pagado o Entregado con fecha de pago de hoy).
+//    Si se separaron OTRO día, el adelanto ya entró ese día: hoy solo el saldo.
+//  · Separados de hoy: su adelanto.
+// No muestra costo ni ganancia: el ayudante también la ve.
+// =====================================================================
+function cajaHTML() {
+  const [desde, hasta] = rangoDe("hoy");
+  const esHoy = (valor) => {
+    if (!valor) return false;
+    const f = new Date(valor);
+    return f >= desde && f < hasta;
+  };
+
+  const cobros = [];
+  pedidos.forEach((p) => {
+    const adelanto = Number(p.adelanto) || 0;
+    const separadoHoy = esHoy(p.fecha_separado);
+    const prendas = p.lineas.reduce((s, l) => s + l.cantidad, 0);
+    if ((p.estado === "Pagado" || p.estado === "Entregado") && esHoy(p.fecha_pago)) {
+      const yaEntro = adelanto && !separadoHoy ? adelanto : 0;
+      cobros.push({ p, prendas, tipo: yaEntro ? "Saldo de separado" : "Venta", monto: Math.max(0, p.total - yaEntro) });
+    } else if (p.estado === "Separado" && separadoHoy && adelanto) {
+      cobros.push({ p, prendas: 0, tipo: "Adelanto de separado", monto: adelanto });
+    }
+  });
+
+  const total = cobros.reduce((s, c) => s + c.monto, 0);
+  const prendas = cobros.reduce((s, c) => s + c.prendas, 0);
+  const hoyTexto = desde.toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" });
+  const nombres = (p) => p.lineas.map((l) => `${l.cantidad > 1 ? l.cantidad + "× " : ""}${esc(l.producto)} ${esc(l.talla)}`).join(", ");
+
+  return `
+    <p class="subtitulo">${ico("moneda")} Caja de hoy · ${hoyTexto}</p>
+    <div class="tablero">
+      <div class="tablero__item tablero__item--fijo">
+        <span class="tablero__numero">${icoBurbuja("moneda")} ${soles(total)}</span>
+        <span class="tablero__texto">Debe haber en caja</span>
+        <span class="tablero__extra">${cobros.length} cobro${cobros.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="tablero__item tablero__item--fijo">
+        <span class="tablero__numero">${icoBurbuja("vestido")} ${prendas}</span>
+        <span class="tablero__texto">Prendas vendidas hoy</span>
+      </div>
+    </div>
+    ${cobros.length ? `
+      <ul class="boleta caja">
+        ${cobros.map((c) => `
+          <li><span><b>${esc(c.p.pedido_id)}</b> · ${c.tipo}${c.p.cliente ? " · " + esc(c.p.cliente) : ""}
+            <small class="caja__detalle">${nombres(c.p)}</small></span>
+            <b>${soles(c.monto)}</b></li>`).join("")}
+        <li class="boleta__total"><span>Total</span><b>${soles(total)}</b></li>
+      </ul>` : `<p class="contador">Hoy todavía no hay cobros anotados.</p>`}
+    <p class="pedido__ayuda">Compara este total con lo que hay en caja: efectivo + Yape + Plin + tarjeta + transferencias. Cuentan los pedidos marcados hoy como <b>Pagado</b> (o Entregado) y los adelantos de los <b>separados</b> de hoy. Una venta que no se anotó en el panel no sale aquí.</p>`;
+}

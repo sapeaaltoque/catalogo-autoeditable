@@ -59,6 +59,9 @@ const CONFIG = {
     { icono: "chat",  titulo: "Te asesoramos",         texto: "Escríbenos por WhatsApp y te ayudamos a elegir tu talla." },
   ],
 
+  // Días sin venderse para que una prenda cuente como "dormida" en el panel
+  diasDormida: 90,
+
   // Botón redondo de WhatsApp abajo a la derecha (false = sin botón)
   whatsappFlotante: true,
 
