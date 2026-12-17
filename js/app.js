@@ -62,11 +62,15 @@ Promise.all([
   fetch(URL_API + "?hoja=categorias").then((r) => r.json()).catch(() => []),
 ])
   .then(([productos, filasCategorias]) => {
-    const deLaHoja = Array.isArray(filasCategorias) ? gruposDesdeHoja(filasCategorias) : [];
+    const filas = Array.isArray(filasCategorias) ? filasCategorias : [];
+    const deLaHoja = gruposDesdeHoja(filas.filter(estaActiva));
     if (deLaHoja.length) GRUPOS = deLaHoja;
+    // Categorías apagadas desde el panel (ej: Ropa "en pausa" mientras se carga)
+    const apagadas = new Set(filas.filter((f) => !estaActiva(f)).map((f) => String(f.categoria).trim()));
     console.log("Productos recibidos:", productos);
     // 1. Colador fijo: solo los visibles (esto no cambia con los filtros)
-    todosLosProductos = productos.filter((p) => p.visible === true);
+    //    y que su categoría no esté apagada
+    todosLosProductos = productos.filter((p) => p.visible === true && !apagadas.has(String(p.categoria).trim()));
     dibujarChips();
     actualizarVitrina();
     revisarCarrito();     // por si algo del carrito se agotó o cambió desde la última visita
@@ -89,6 +93,11 @@ Promise.all([
 // Los grupos vienen de la pestaña "Categorias" de la hoja (la dueña los cambia
 // desde el panel). Si no hay pestaña, usamos los de config.js como respaldo.
 let GRUPOS = (CONFIG.grupos || []).filter((g) => g.nombre);
+
+// ¿La categoría está prendida? (columna "activo"; vacía = sí, como antes)
+function estaActiva(fila) {
+  return fila.activo !== false && String(fila.activo).toUpperCase() !== "FALSE";
+}
 
 // Filas de la hoja [{categoria, grupo}] → [{nombre: "Ropa", categorias: [...]}]
 // (el orden de las filas manda: el primer grupo que aparece va primero)

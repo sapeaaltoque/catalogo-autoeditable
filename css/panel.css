@@ -519,9 +519,29 @@
   color: var(--color-texto);
   text-align: center;
 }
-.panel-cabecera .btn-instalar { justify-self: end; }
+.panel-acciones { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* Cerrar sesión: discreto pero siempre a la vista (arriba a la derecha) */
+.btn-sesion {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px;
+  font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--color-texto);
+  background: var(--color-blanco);
+  border: 1px solid var(--color-borde);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .2s, color .2s, transform .2s;
+}
+.btn-sesion .ico { color: var(--color-primario); width: 16px; height: 16px; }
+.btn-sesion[hidden] { display: none; }
+@media (hover: hover) {
+  .btn-sesion:hover { border-color: var(--color-primario); color: var(--color-primario); transform: translateY(-1px); }
+}
 @media (max-width: 480px) {
   .panel-cabecera .panel-titulo { font-size: 11px; }
+  .btn-sesion { padding: 6px 9px; font-size: 11px; gap: 4px; }
+  .btn-instalar { padding: 6px 9px; font-size: 11px; }
 }
 
 /* ===== ROLES: lo que el ayudante no ve ===== */
@@ -537,3 +557,54 @@
 .costo-nota { display: block; font-size: 11px; color: var(--color-gris); margin-top: 4px; font-weight: 400; }
 .costo-listo { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--color-texto); align-self: end; }
 .costo-listo small { font-size: 11px; color: var(--color-gris); }
+
+/* ===== Prender / apagar categorías en el catálogo ===== */
+.grupo-caja__cabeza { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.grupo-caja__cabeza .grupo-caja__nombre { margin-bottom: 0; flex: 1; min-width: 0; }
+.interruptor {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  padding: 3px 10px 3px 3px;
+  font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--color-gris);
+  background: var(--color-borde);
+  border: none; border-radius: 999px; cursor: pointer;
+  transition: background .2s, color .2s;
+}
+.interruptor__bolita {
+  width: 20px; height: 20px; border-radius: 50%;
+  background: var(--color-blanco); box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  transition: transform .2s;
+}
+.interruptor--on { background: var(--color-primario); color: var(--color-blanco); flex-direction: row-reverse; padding: 3px 3px 3px 10px; }
+.grupo-caja--apagado { opacity: .7; border-style: dashed; }
+.grupo-caja--apagado .grupo-caja__nombre { color: var(--color-gris); }
+.categoria-fila .ver { color: var(--color-primario); display: inline-flex; align-items: center; justify-content: center; }
+.categoria-fila .ver .ico { width: 16px; height: 16px; }
+.categoria-fila--apagada .categoria-fila__nombre { color: var(--color-gris); text-decoration: line-through; }
+.categoria-fila--apagada .ver { color: var(--color-gris); }
+
+/* ===== Atajos del tablero (Sin stock, Poco stock...): que se note que se tocan ===== */
+button.tablero__item {
+  position: relative;
+  transition: transform .2s, box-shadow .2s, border-color .2s;
+}
+/* Flechita "›" en la esquina: dice "aquí hay más" (también en celular, donde no hay hover) */
+button.tablero__item::after {
+  content: "›";
+  position: absolute; top: 6px; right: 10px;
+  font-size: 18px; line-height: 1;
+  color: var(--color-gris);
+  transition: transform .2s, color .2s;
+}
+@media (hover: hover) {
+  button.tablero__item:hover {
+    transform: translateY(-3px);
+    border-color: var(--color-primario);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, .10);
+  }
+  button.tablero__item:hover::after { color: var(--color-primario); transform: translateX(3px); }
+}
+/* Al tocarlo (celular) se "hunde" un poquito, como un botón de verdad */
+button.tablero__item:active { transform: scale(.96); }
+button.tablero__item.tablero__item--activo { border-color: var(--color-primario); }
+button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 13px; top: 8px; color: var(--color-primario); }

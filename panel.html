@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=15"></script>
+    <script src="js/config.js?v=18"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=15: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=18: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=15">
-    <link rel="stylesheet" href="css/panel.css?v=15">
+    <link rel="stylesheet" href="css/estilos.css?v=18">
+    <link rel="stylesheet" href="css/panel.css?v=18">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -30,7 +30,11 @@
         <!-- El nombre de la tienda, grande y al centro (sale de config.js) -->
         <p class="panel-tienda"></p>
         <!-- Solo aparece si el celular permite instalar (Android / Chrome) -->
-        <button id="instalar" class="btn-instalar" type="button" hidden><span data-ico="instalar"></span> Instalar</button>
+        <!-- A la derecha: Instalar (si se puede) y Cerrar sesión (solo cuando ya entró) -->
+        <div class="panel-acciones">
+            <button id="instalar" class="btn-instalar" type="button" hidden><span data-ico="instalar"></span> Instalar</button>
+            <button id="salir" class="btn-sesion" type="button" hidden><span data-ico="salir"></span> Cerrar sesión</button>
+        </div>
     </header>
 
     <!-- 1. La "puerta": se ve solo si todavía no puso la clave -->
@@ -155,10 +159,9 @@
             <div id="periodos" class="chips"></div>
             <div id="ventas-resumen"></div>
         </div>
-        <button id="salir" class="btn-texto" type="button">Salir del panel</button>
     </section>
 
-    <script src="js/iconos.js?v=15"></script>
-    <script src="js/panel.js?v=15"></script>
+    <script src="js/iconos.js?v=18"></script>
+    <script src="js/panel.js?v=18"></script>
 </body>
 </html>

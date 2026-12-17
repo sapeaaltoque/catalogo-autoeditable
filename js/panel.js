@@ -52,8 +52,10 @@ document.getElementById("form-clave").addEventListener("submit", async (evento) 
   }
 });
 
+// Cerrar sesión: borra la clave del "bolsillo" y vuelve a la puerta
 document.getElementById("salir").addEventListener("click", () => {
   if (!puedoSeguir()) return;
+  if (!confirm("¿Cerrar sesión? Para volver a entrar tendrás que escribir la clave.")) return;
   localStorage.removeItem(BOLSILLO);
   localStorage.removeItem(BOLSILLO_ROL);
   location.reload();
@@ -90,6 +92,7 @@ async function abrirPanel(rol) {
   }
   aplicarRol(rol);
   document.getElementById("panel").hidden = false;
+  document.getElementById("salir").hidden = false;     // ya entró: aparece "Cerrar sesión"
   const r = await fetch(URL_API);
   productos = await r.json();
   // El costo NO viene en la lista pública: lo pedimos aparte, con la clave
@@ -110,7 +113,7 @@ function aplicarRol(rol) {
   ROL = rol === "ayudante" ? "ayudante" : "admin";
   localStorage.setItem(BOLSILLO_ROL, ROL);
   document.body.classList.toggle("rol-ayudante", !esAdmin());
-  document.querySelector(".panel-titulo").textContent = esAdmin() ? "Panel administrativo" : "Panel del ayudante";
+  document.querySelector(".panel-titulo").textContent = esAdmin() ? "Panel administrativo" : "Panel del vendedor";
   document.querySelector('[data-vista="ventas"]').innerHTML = esAdmin()
     ? `${ico("grafico")} Ventas`
     : `${ico("moneda")} Caja de hoy`;
@@ -121,11 +124,14 @@ async function cargarCategorias() {
   try {
     const filas = await fetch(URL_API + "?hoja=categorias").then((r) => r.json());
     categoriasHoja = Array.isArray(filas)
-      ? filas.filter((f) => f.categoria && f.grupo).map((f) => ({ categoria: String(f.categoria), grupo: String(f.grupo) }))
+      ? filas.filter((f) => f.categoria && f.grupo).map((f) => ({
+          categoria: String(f.categoria), grupo: String(f.grupo),
+          activo: f.activo !== false && String(f.activo).toUpperCase() !== "FALSE",   // vacía = se ve
+        }))
       : [];
   } catch (error) { categoriasHoja = []; }
   if (!categoriasHoja.length) {                 // primera vez: copiamos los de config.js
-    (CONFIG.grupos || []).forEach((g) => g.categorias.forEach((c) => categoriasHoja.push({ categoria: c, grupo: g.nombre })));
+    (CONFIG.grupos || []).forEach((g) => g.categorias.forEach((c) => categoriasHoja.push({ categoria: c, grupo: g.nombre, activo: true })));
   }
 }
 
@@ -193,7 +199,7 @@ async function anotarCategoriaNueva(f) {
   if (!categoria || categoriasHoja.some((c) => c.categoria === categoria)) return;
   const grupos = gruposActuales();
   const grupo = (f.categoria_grupo && f.categoria_grupo.value) || (grupos.length ? grupos[grupos.length - 1].nombre : "Otros");
-  categoriasHoja.push({ categoria, grupo });
+  categoriasHoja.push({ categoria, grupo, activo: true });
   // Solo agrega ESA categoría (no reescribe la lista): así también puede el ayudante
   await enviar({ accion: "agregarCategoria", categoria, grupo });
   dibujarCategorias();
@@ -229,8 +235,10 @@ function dibujarCategorias() {
   const fila = (c) => {
     const i = categoriasHoja.findIndex((x) => x.categoria === c);
     const usadas = cuantosDe(c);
+    const activa = categoriasHoja[i].activo !== false;
     return `
-      <div class="categoria-fila" data-i="${i}">
+      <div class="categoria-fila ${activa ? "" : "categoria-fila--apagada"}" data-i="${i}">
+        <button type="button" class="ver" data-cat-accion="ver" aria-label="${activa ? "Ocultar" : "Mostrar"} en el catálogo" title="${activa ? "Se ve en el catálogo: toca para ocultar" : "Oculta: toca para mostrar"}">${ico(activa ? "ojo" : "oculto")}</button>
         <span class="categoria-fila__nombre">${esc(c)} <small>(${usadas})</small></span>
         <select data-cat-accion="mover" aria-label="Grupo de ${esc(c)}">
           ${nombres.map((g) => `<option value="${esc(g)}" ${g === categoriasHoja[i].grupo ? "selected" : ""}>${esc(g)}</option>`).join("")}
@@ -242,11 +250,20 @@ function dibujarCategorias() {
   };
 
   document.getElementById("lista-categorias").innerHTML =
-    grupos.map((g) => `
-      <div class="grupo-caja">
-        <input class="grupo-caja__nombre" data-grupo="${esc(g.nombre)}" value="${esc(g.nombre)}" maxlength="40" aria-label="Nombre del grupo">
+    grupos.map((g) => {
+      // El interruptor del grupo: prendido si AL MENOS una de sus categorías se ve
+      const prendido = categoriasHoja.some((c) => c.grupo === g.nombre && c.activo !== false);
+      return `
+      <div class="grupo-caja ${prendido ? "" : "grupo-caja--apagado"}">
+        <div class="grupo-caja__cabeza">
+          <input class="grupo-caja__nombre" data-grupo="${esc(g.nombre)}" value="${esc(g.nombre)}" maxlength="40" aria-label="Nombre del grupo">
+          <button type="button" class="interruptor ${prendido ? "interruptor--on" : ""}" data-grupo-ver="${esc(g.nombre)}" role="switch" aria-checked="${prendido}">
+            <span class="interruptor__bolita"></span><span class="interruptor__texto">${prendido ? "Se ve" : "Oculto"}</span>
+          </button>
+        </div>
         ${g.categorias.map(fila).join("")}
-      </div>`).join("") +
+      </div>`;
+    }).join("") +
     (sueltas.length ? `<p class="aviso-costo">${ico("alerta")} Sin grupo (salen en "${esc(nombres[nombres.length - 1] || "")}"): ${sueltas.map(esc).join(", ")}. Agrégalas abajo con el mismo nombre.</p>` : "");
 
   document.getElementById("nueva-categoria-grupo").innerHTML =
@@ -263,6 +280,16 @@ function categoriasSucias() {
 
 // ↑ ↓ ✕ y cambiar de grupo
 document.getElementById("lista-categorias").addEventListener("click", (evento) => {
+  // Interruptor del grupo: prende o apaga TODAS sus categorías de una vez
+  const switchGrupo = evento.target.closest("[data-grupo-ver]");
+  if (switchGrupo) {
+    const grupo = switchGrupo.dataset.grupoVer;
+    const prender = switchGrupo.getAttribute("aria-checked") !== "true";
+    categoriasHoja.forEach((c) => { if (c.grupo === grupo) c.activo = prender; });
+    dibujarCategorias();
+    categoriasSucias();
+    return;
+  }
   const boton = evento.target.closest("button[data-cat-accion]");
   if (!boton) return;
   const i = Number(boton.closest(".categoria-fila").dataset.i);
@@ -270,6 +297,7 @@ document.getElementById("lista-categorias").addEventListener("click", (evento) =
   // ↑/↓ se mueve dentro de su grupo: busca la vecina del mismo grupo
   const mismoGrupo = (j) => categoriasHoja[j] && categoriasHoja[j].grupo === categoriasHoja[i].grupo;
   if (accion === "quitar") categoriasHoja.splice(i, 1);
+  if (accion === "ver") categoriasHoja[i].activo = categoriasHoja[i].activo === false;   // el ojito: prende/apaga
   if (accion === "subir" || accion === "bajar") {
     const paso = accion === "subir" ? -1 : 1;
     let j = i + paso;
@@ -314,7 +342,7 @@ document.getElementById("agregar-categoria").addEventListener("click", () => {
   if (!categoria) { m.textContent = "Escribe el nombre de la categoría"; return; }
   if (!grupo) { m.textContent = "Escribe el nombre del grupo nuevo"; return; }
   if (categoriasHoja.some((c) => limpiar(c.categoria) === limpiar(categoria))) { m.textContent = `"${categoria}" ya existe`; return; }
-  categoriasHoja.push({ categoria, grupo });
+  categoriasHoja.push({ categoria, grupo, activo: true });
   document.getElementById("nueva-categoria").value = "";
   document.getElementById("nuevo-grupo").value = "";
   dibujarCategorias();
@@ -330,7 +358,8 @@ document.getElementById("guardar-categorias").addEventListener("click", async (e
   const r = await enviar({ accion: "guardarCategorias", categorias: categoriasHoja });
   boton.disabled = false;
   m.className = r.ok ? "guardado guardado--ok" : "guardado guardado--error";
-  m.textContent = r.ok ? "✓ Guardado. El catálogo ya muestra los grupos nuevos." : (r.error || "No se pudo guardar.");
+  m.textContent = r.ok ? "✓ Guardado. El catálogo ya muestra los cambios." : (r.error || "No se pudo guardar.");
+  if (r.ok) dibujarLista();          // para que se vea "CATEGORÍA OCULTA" en los productos
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
 });
 
@@ -576,7 +605,8 @@ function filaVarianteHTML(v = { talla: "", color: "", stock: 1 }) {
 
 // La línea gris de cada producto: id · precio · stock · OCULTO
 function resumen(p) {
-  return `${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${stockDe(p)} en stock${p.visible ? "" : " · OCULTO"}`;
+  const apagada = categoriasHoja.some((c) => c.categoria === p.categoria && c.activo === false);
+  return `${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${stockDe(p)} en stock${p.visible ? "" : " · OCULTO"}${apagada ? " · CATEGORÍA OCULTA" : ""}`;
 }
 
 // ===== 5b. Botoncitos dentro de cada producto (un solo "portero") =====

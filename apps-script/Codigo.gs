@@ -13,7 +13,8 @@ function doGet(e) {
   }
 
   // ...?hoja=categorias → qué categoría va en qué grupo (Ropa, Calzado...).
-  // Pestaña "Categorias": categoria | grupo. El orden de las filas = orden en el catálogo
+  // Pestaña "Categorias": categoria | grupo | activo. El orden de las filas = orden en el catálogo.
+  // activo = FALSE → esa categoría NO sale en el catálogo (sus productos se guardan igual)
   if (e && e.parameter && e.parameter.hoja === "categorias") {
     return responder(leerPestana(libro, "Categorias"));
   }
@@ -163,10 +164,11 @@ function agregarCategoria(categoria, grupo) {
   let hoja = libro.getSheetByName("Categorias");
   if (!hoja) {
     hoja = libro.insertSheet("Categorias");
-    hoja.appendRow(["categoria", "grupo"]);
+    hoja.appendRow(["categoria", "grupo", "activo"]);
   }
+  columna(hoja, "activo");                       // pestañas viejas: le agrega la columna
   const ya = leerPestana(libro, "Categorias").some((f) => String(f.categoria) === categoria);
-  if (!ya) hoja.appendRow([categoria, grupo]);
+  if (!ya) agregarFila(hoja, { categoria: categoria, grupo: grupo, activo: true });
 }
 
 // El panel manda la lista COMPLETA [{categoria, grupo}, ...] en el orden
@@ -182,14 +184,14 @@ function guardarCategorias(lista) {
     const grupo = limpio(c.grupo);
     if (!categoria || !grupo || vistas[categoria]) return;   // sin nombre o repetida: se salta
     vistas[categoria] = true;
-    filas.push([categoria, grupo]);
+    filas.push([categoria, grupo, c.activo !== false]);    // sin dato = se ve
   });
 
   const libro = SpreadsheetApp.getActiveSpreadsheet();
   const hoja = libro.getSheetByName("Categorias") || libro.insertSheet("Categorias");
   hoja.clearContents();
-  hoja.getRange(1, 1, 1, 2).setValues([["categoria", "grupo"]]);
-  if (filas.length) hoja.getRange(2, 1, filas.length, 2).setValues(filas);
+  hoja.getRange(1, 1, 1, 3).setValues([["categoria", "grupo", "activo"]]);
+  if (filas.length) hoja.getRange(2, 1, filas.length, 3).setValues(filas);
 }
 
 // ===================== AYUDANTES =====================
