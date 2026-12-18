@@ -363,6 +363,19 @@ document.getElementById("guardar-categorias").addEventListener("click", async (e
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
 });
 
+// Después de guardar: se ve "✓ Guardado" un ratito y la tarjeta se cierra sola
+function guardadoYCerrar(caja, texto) {
+  caja.open = true;
+  const m = caja.querySelector(".guardado");
+  m.className = "guardado guardado--ok";
+  m.textContent = texto;
+  setTimeout(() => {
+    if (!caja.isConnected) return;                                  // ya se volvió a dibujar
+    if (caja.querySelector("form")?.dataset.sucio) return;           // empezó a cambiar otra cosa: no la cerramos
+    caja.open = false;
+  }, 1500);
+}
+
 // Al buscar, volvemos a la página 1 (si no, podrías quedar en una página vacía)
 let buscadoAntes = "";
 document.getElementById("buscador-panel").addEventListener("input", (evento) => {
@@ -756,9 +769,7 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     const item = form.closest(".item");
     item.outerHTML = itemHTML(p);
     const nuevo = document.querySelector(`form[data-id="${id}"]`);
-    nuevo.closest(".item").open = true;
-    nuevo.querySelector(".guardado").className = "guardado guardado--ok";
-    nuevo.querySelector(".guardado").textContent = "✓ Guardado. El catálogo ya lo muestra.";
+    guardadoYCerrar(nuevo.closest(".item"), "✓ Guardado. El catálogo ya lo muestra.");
     dibujarTablero();                       // los números del tablero se actualizan al toque
   } else {
     error(r.error || "No se pudo guardar.");
@@ -1255,9 +1266,7 @@ document.getElementById("lista-pedidos").addEventListener("submit", async (event
   await cargarPedidos();
   const nuevo = document.querySelector(`form[data-pedido="${form.dataset.pedido}"]`);
   if (nuevo) {
-    nuevo.closest(".pedido").open = true;
-    nuevo.querySelector(".guardado").className = "guardado guardado--ok";
-    nuevo.querySelector(".guardado").textContent = "✓ Pedido guardado.";
+    guardadoYCerrar(nuevo.closest(".pedido"), "✓ Pedido guardado.");
   }
   // Si cambió el stock: refrescamos los productos por detrás (conservando su costo)
   if (cambios.estado !== "Nuevo") refrescarProductos();
@@ -2088,9 +2097,7 @@ document.getElementById("lista-pedidos").addEventListener("click", async (evento
     await Promise.all([cargarPedidos(), refrescarProductos()]);
     const nuevo = document.querySelector(`form[data-pedido="${id}"]`);
     if (nuevo) {
-      nuevo.closest(".pedido").open = true;
-      nuevo.querySelector(".guardado").className = "guardado guardado--ok";
-      nuevo.querySelector(".guardado").textContent = "✓ Prendas cambiadas. El stock ya se acomodó.";
+      guardadoYCerrar(nuevo.closest(".pedido"), "✓ Prendas cambiadas. El stock ya se acomodó.");
     }
     return;
   }
