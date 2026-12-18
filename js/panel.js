@@ -679,11 +679,28 @@ function itemHTML(p) {
 function filaVarianteHTML(v = { talla: "", color: "", stock: 1 }) {
   return `
     <div class="variante">
-      <input class="v-talla" type="text" placeholder="Talla" value="${esc(v.talla)}" aria-label="Talla">
+      <input class="v-talla" type="text" placeholder="Talla (vacío = Única)" value="${esc(v.talla)}" aria-label="Talla">
       <input class="v-color" type="text" placeholder="Color" value="${esc(v.color)}" aria-label="Color">
       <input class="v-stock" type="number" min="0" step="1" inputmode="numeric" value="${v.stock}" aria-label="Stock">
       <button type="button" class="variante__quitar" data-accion="quitar-fila" aria-label="Quitar">✕</button>
     </div>`;
+}
+
+// Lee las filas de un formulario → lista de variantes.
+// · Talla vacía = "Única" (carteras, accesorios).
+// · "L, XL, 2XL" en una fila = 3 tallas con el mismo color y stock.
+// · Una fila sin talla ni color se ignora.
+function leerVariantes(form) {
+  const lista = [];
+  form.querySelectorAll(".variante").forEach((fila) => {
+    const textoTalla = fila.querySelector(".v-talla").value.trim();
+    const color = fila.querySelector(".v-color").value.trim();
+    const stock = Number(fila.querySelector(".v-stock").value || 0);
+    if (!textoTalla && !color) return;
+    const tallas = textoTalla ? textoTalla.split(",").map((t) => t.trim()).filter((t) => t) : ["Única"];
+    tallas.forEach((talla) => lista.push({ talla, color, stock }));
+  });
+  return lista;
 }
 
 // La línea gris de cada producto: id · precio · stock · OCULTO
@@ -786,14 +803,8 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
   if (f.costo) cambios.costo = f.costo.value === "" ? "" : Number(f.costo.value);
   // El ayudante no cambia precios: ni los mandamos (y el Apps Script igual los ignora)
   if (!esAdmin()) { delete cambios.precio; delete cambios.precio_oferta; }
-  // Las filas de tallas → lista de variantes (las que no tienen talla se ignoran)
-  const variantes = [...form.querySelectorAll(".variante")]
-    .map((fila) => ({
-      talla: fila.querySelector(".v-talla").value.trim(),
-      color: fila.querySelector(".v-color").value.trim(),
-      stock: Number(fila.querySelector(".v-stock").value || 0),
-    }))
-    .filter((v) => v.talla !== "");
+  // Las filas de tallas/colores → lista de variantes
+  const variantes = leerVariantes(form);
   // Fotos extra que siguen en pantalla (las que no se quitaron con ✕)
   const fotosQueQuedan = [...form.querySelectorAll(".foto-mini[data-url]")].map((el) => el.dataset.url);
 
@@ -864,14 +875,69 @@ formAgregar.elements.foto.addEventListener("change", (evento) => {
   vista.src = URL.createObjectURL(archivo);   // un link temporal a la foto del celular
   vista.hidden = false;
 });
+// Fotos extra: las juntamos en una lista NUESTRA (no la del input), así se
+// pueden elegir en varias tandas sin que la segunda borre la primera.
+let extrasElegidas = [];
+formAgregar.elements.fotos_extra.addEventListener("change", (evento) => {
+  extrasElegidas.push(...evento.target.files);
+  evento.target.value = "";                  // vaciamos el input para poder elegir otra vez
+  dibujarExtrasPrevia();
+  const tira = document.getElementById("fotos-tira");
+  tira.scrollTo({ left: tira.scrollWidth, behavior: "smooth" });   // mostramos las recién agregadas
+});
+function dibujarExtrasPrevia() {
+  document.getElementById("extras-previa").innerHTML = extrasElegidas
+    .map((a, i) => `
+      <span class="foto-extra">
+        <img src="${URL.createObjectURL(a)}" alt="Foto extra ${i + 1}">
+        <button type="button" class="foto-mini__quitar" data-accion="quitar-extra" data-i="${i}" aria-label="Quitar foto">✕</button>
+      </span>`).join("");
+}
+// Filas de color/talla del formulario "Agregar": empieza con una vacía
+function filasAgregarIniciales() {
+  document.getElementById("variantes-agregar").innerHTML = filaVarianteHTML({ talla: "", color: "", stock: 1 });
+}
+filasAgregarIniciales();
+formAgregar.addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-accion]");
+  if (!boton) return;
+  if (boton.dataset.accion === "agregar-fila") {
+    // La fila nueva copia la talla de la última (en carteras queda vacía = Única) y el color se escribe
+    const filas = formAgregar.querySelectorAll(".variante");
+    const ultimaTalla = filas.length ? filas[filas.length - 1].querySelector(".v-talla").value : "";
+    document.getElementById("variantes-agregar").insertAdjacentHTML("beforeend", filaVarianteHTML({ talla: ultimaTalla, color: "", stock: 1 }));
+    formAgregar.querySelector(".variante:last-child .v-color").focus();
+  }
+  if (boton.dataset.accion === "quitar-principal") {
+    evento.preventDefault();                 // que no se abra el cuadro de elegir foto
+    formAgregar.elements.foto.value = "";
+    const vista = document.getElementById("vista-previa");
+    vista.hidden = true;
+    vista.removeAttribute("src");
+  }
+  if (boton.dataset.accion === "quitar-extra") {
+    extrasElegidas.splice(Number(boton.dataset.i), 1);
+    dibujarExtrasPrevia();
+  }
+  if (boton.dataset.accion === "quitar-fila") {
+    boton.closest(".variante").remove();
+    if (!formAgregar.querySelector(".variante")) filasAgregarIniciales();   // siempre queda una
+  }
+});
+function limpiarAgregar() {
+  formAgregar.reset();
+  document.getElementById("vista-previa").hidden = true;
+  extrasElegidas = [];
+  dibujarExtrasPrevia();
+  filasAgregarIniciales();
+}
 
 // Cancelar: limpia el formulario y lo cierra (si escribió algo, pregunta antes)
 document.getElementById("cancelar-agregar").addEventListener("click", () => {
   const f = formAgregar.elements;
-  const escribio = f.nombre.value || f.precio.value || f.foto.files.length || f.color.value || f.descripcion.value;
+  const escribio = f.nombre.value || f.precio.value || f.foto.files.length || extrasElegidas.length || leerVariantes(formAgregar).length || f.descripcion.value;
   if (escribio && !confirm("¿Descartar este producto nuevo?")) return;
-  formAgregar.reset();
-  document.getElementById("vista-previa").hidden = true;
+  limpiarAgregar();
   f.categoria_nueva.hidden = true;
   if (f.categoria_grupo) f.categoria_grupo.hidden = true;
   formAgregar.querySelector(".guardado").textContent = "";
@@ -891,8 +957,6 @@ formAgregar.addEventListener("submit", async (evento) => {
   const boton = formAgregar.querySelector("button");
   const archivo = f.foto.files[0];
 
-  // Las tallas llegan como texto "L, XL, 2XL" → las separamos con split
-  const tallas = f.tallas.value.split(",").map((t) => t.trim()).filter((t) => t !== "");
   const producto = {
     nombre: f.nombre.value.trim(),
     categoria: leerCategoria(f),
@@ -902,15 +966,18 @@ formAgregar.addEventListener("submit", async (evento) => {
     destacado: f.destacado.checked,
     costo: f.costo.value === "" ? "" : Number(f.costo.value),
   };
-  const variantes = tallas.map((talla) => ({
-    talla,
-    color: f.color.value.trim(),
-    stock: Number(f.stock.value || 0),
-  }));
+  // Una fila por color (y talla). Ej. cartera: [Única·Beige·3, Única·Negro·2]
+  const variantes = leerVariantes(formAgregar);
+  const extras = [...extrasElegidas];
 
   if (!archivo) {
     mensaje.className = "guardado guardado--error";
-    mensaje.textContent = "Falta la foto";
+    mensaje.textContent = "Falta la foto principal";
+    return;
+  }
+  if (!variantes.length) {
+    mensaje.className = "guardado guardado--error";
+    mensaje.textContent = "Escribe al menos un color (y su stock)";
     return;
   }
 
@@ -928,17 +995,26 @@ formAgregar.addEventListener("submit", async (evento) => {
   const subida = await subirFoto(archivo, creado.id);
   if (!subida.ok) return fallo(`${creado.id} se creó, pero la foto no subió: ${subida.error}. Ábrelo abajo y usa "Agregar foto".`);
 
-  // 3) Guardar el link en la fila
-  mensaje.textContent = "Guardando foto…";
-  const guardado = await enviar({ accion: "guardarProducto", id: creado.id, producto: { foto_url: subida.url } });
+  // 2b) Las fotos extra (otros colores / ángulos)
+  const urlsExtra = [];
+  for (let i = 0; i < extras.length; i++) {
+    mensaje.textContent = `Subiendo foto extra ${i + 1} de ${extras.length}…`;
+    const otra = await subirFoto(extras[i], `${creado.id}-${Math.random().toString(36).slice(2, 7)}`);
+    if (!otra.ok) return fallo(`${creado.id} se creó, pero una foto extra no subió: ${otra.error}. Ábrelo abajo y agrégala.`);
+    urlsExtra.push(otra.url);
+  }
+
+  // 3) Guardar los links en la fila
+  mensaje.textContent = "Guardando fotos…";
+  const fotos = urlsExtra.join(", ");
+  const guardado = await enviar({ accion: "guardarProducto", id: creado.id, producto: { foto_url: subida.url, fotos } });
   if (!guardado.ok) return fallo(guardado.error);
 
   // ¡Listo! Lo sumamos a la lista y limpiamos el formulario
-  productos.push({ ...producto, id: creado.id, precio_oferta: "", foto_url: subida.url, variantes });
-  formAgregar.reset();
+  productos.push({ ...producto, id: creado.id, precio_oferta: "", foto_url: subida.url, fotos, variantes });
+  limpiarAgregar();
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");   // por si era una categoría nueva
   formAgregar.elements.categoria_nueva.hidden = true;
-  document.getElementById("vista-previa").hidden = true;
   boton.disabled = false;
   mensaje.className = "guardado guardado--ok";
   mensaje.textContent = `✓ ${creado.id} agregado. Ya está en el catálogo.`;

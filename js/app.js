@@ -489,10 +489,12 @@ function dibujarDetalle() {
   const stockDe = (condicion) =>
     variantes.filter(condicion).reduce((suma, v) => suma + Number(v.stock || 0), 0);
 
-  // Chips de talla: se apaga la talla que no tiene stock en ningún color
+  // Carteras y accesorios: si la única talla es "Única", no mostramos la fila de Talla
+  const soloUnica = sinRepetir(variantes.map((v) => v.talla)).every((t) => t.toLowerCase() === "única" || t.toLowerCase() === "unica");
+  // Chips de talla: se apaga la talla sin stock (en el color elegido, si ya eligió uno)
   const tallasHTML = sinRepetir(variantes.map((v) => v.talla))
     .map((t) => {
-      const agotada = stockDe((v) => v.talla === t) === 0;
+      const agotada = stockDe((v) => v.talla === t && (!colorElegido || v.color === colorElegido)) === 0;
       const activa = t === tallaElegida ? "chip--activo" : "";
       return `<button class="chip ${activa}" data-talla="${t}" ${agotada ? "disabled" : ""}>${t}</button>`;
     })
@@ -513,7 +515,7 @@ function dibujarDetalle() {
   if (elegida) {
     const quedan = Number(elegida.stock || 0);
     stockHTML = quedan === 0
-      ? `<p class="stock stock--pocas">Agotado en esta talla y color</p>`
+      ? `<p class="stock stock--pocas">Agotado en ${soloUnica ? "este color" : "esta talla y color"}</p>`
       : `<p class="stock ${quedan <= 3 ? "stock--pocas" : ""}">Quedan ${quedan}</p>`;
   }
 
@@ -528,11 +530,12 @@ function dibujarDetalle() {
       ${precioHTML}
       ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
       ${variantes.length ? `
+        ${soloUnica ? "" : `
         <div class="opcion-fila">
           <p class="opcion-titulo">Talla</p>
           ${medidasDe(p.categoria).length ? `<button class="link-medidas" type="button" data-medidas>📏 Ver tabla de medidas</button>` : ""}
         </div>
-        <div class="opciones">${tallasHTML}</div>
+        <div class="opciones">${tallasHTML}</div>`}
         <p class="opcion-titulo">Color</p>
         <div class="opciones">${coloresHTML}</div>
         ${stockHTML}` : `<p class="stock">Consulta tallas y colores por WhatsApp.</p>`}

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=27"></script>
+    <script src="js/config.js?v=32"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=27: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=32: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=27">
-    <link rel="stylesheet" href="css/panel.css?v=27">
+    <link rel="stylesheet" href="css/estilos.css?v=32">
+    <link rel="stylesheet" href="css/panel.css?v=32">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -61,12 +61,27 @@
         <details id="agregar" class="item item--agregar">
             <summary><span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Agregar producto nuevo</span></summary>
             <form id="form-agregar" class="editar">
-                <label class="foto-elegir">
-                    <img id="vista-previa" alt="" hidden>
-                    <span data-ico="camara"></span> <span id="foto-texto">Tomar o elegir foto</span>
-                    <!-- accept="image/*": en el celular ofrece la cámara y la galería -->
-                    <input name="foto" type="file" accept="image/*" hidden>
-                </label>
+                <!-- Fotos: la principal (cuadro) + las extra (otros colores, otros ángulos) -->
+                <!-- Fotos: una tira que se desliza. Primero la principal, luego las extra (cada una con ✕)
+                     y al final el cuadro "+ Fotos extra" para seguir agregando -->
+                <p class="subtitulo">Fotos <small class="pedido__ayuda">desliza para ver todas</small></p>
+                <div class="fotos-tira" id="fotos-tira">
+                    <!-- for="...": el cuadro abre SU input de foto (sin esto, la ✕ de adentro se llevaba el clic) -->
+                    <label class="foto-elegir" for="foto-principal" title="Foto principal (la que sale en el catálogo)">
+                        <img id="vista-previa" alt="" hidden>
+                        <span class="foto-elegir__etiqueta">Principal</span>
+                        <button type="button" class="foto-mini__quitar foto-elegir__quitar" data-accion="quitar-principal" aria-label="Quitar foto principal">✕</button>
+                        <span class="foto-elegir__texto"><span data-ico="camara"></span> <span id="foto-texto">Foto principal</span></span>
+                        <!-- accept="image/*": en el celular ofrece la cámara y la galería -->
+                        <input id="foto-principal" name="foto" type="file" accept="image/*" hidden>
+                    </label>
+                    <div id="extras-previa" class="fotos-tira__extras"></div>
+                    <label class="foto-elegir foto-elegir--extra" for="fotos-extra-agregar">
+                        <span class="foto-elegir__texto"><span data-ico="mas"></span> <span>Fotos extra</span>
+                            <small>Otros colores u ángulos · puedes elegir varias</small></span>
+                        <input id="fotos-extra-agregar" name="fotos_extra" type="file" accept="image/*" multiple hidden>
+                    </label>
+                </div>
 
                 <div class="campos">
                     <label class="campo campo--ancho">Nombre
@@ -84,19 +99,16 @@
                     <label class="campo">Costo (S/) <span data-ico="candado"></span>
                         <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Lo que te costó">
                     </label>
-                    <label class="campo campo--ancho">Tallas (separadas por coma)
-                        <input name="tallas" type="text" required placeholder="L, XL, 2XL, 3XL">
-                    </label>
-                    <label class="campo">Color
-                        <input name="color" type="text" required placeholder="Ej: Negro">
-                    </label>
-                    <label class="campo">Stock por talla
-                        <input name="stock" type="number" min="0" step="1" inputmode="numeric" value="1" required>
-                    </label>
                     <label class="campo campo--ancho">Descripción (opcional)
                         <input name="descripcion" type="text">
                     </label>
                 </div>
+
+                <!-- Una fila por color (y talla). Talla vacía = "Única" (carteras, accesorios) -->
+                <p class="subtitulo">Colores, tallas y stock</p>
+                <p class="pedido__ayuda">Una fila por cada color. Si no tiene talla (carteras), deja la talla vacía. Para ropa puedes escribir varias tallas con coma: L, XL, 2XL.</p>
+                <div class="variantes" id="variantes-agregar"></div>
+                <button class="btn-texto btn-agregar-fila" type="button" data-accion="agregar-fila">+ Agregar otro color o talla</button>
 
                 <div class="interruptores">
                     <label><input name="visible" type="checkbox" checked> Visible</label>
@@ -233,7 +245,7 @@
         </div>
     </dialog>
 
-    <script src="js/iconos.js?v=27"></script>
-    <script src="js/panel.js?v=27"></script>
+    <script src="js/iconos.js?v=32"></script>
+    <script src="js/panel.js?v=32"></script>
 </body>
 </html>
