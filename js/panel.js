@@ -645,10 +645,17 @@ function itemHTML(p) {
         <!-- Fotos: la principal + las extra (se ven deslizando en el catálogo) -->
         <p class="subtitulo subtitulo--centro">Fotos</p>
         <div class="fotos fotos--centro">
-          ${p.foto_url ? `<span class="foto-mini foto-mini--principal" style="background-image:url('${miniatura(p.foto_url, 160)}')" title="Principal"></span>` : ""}
+          ${p.foto_url ? `
+            <span class="foto-celda">
+              <span class="foto-mini foto-mini--principal" style="background-image:url('${miniatura(sinColor(p.foto_url), 160)}')" title="Principal"></span>
+              <select class="foto-color" data-foto="principal" aria-label="Color de la foto principal">${opcionesColorFoto(coloresDe(p), colorDeFoto(p.foto_url))}</select>
+            </span>` : ""}
           ${extras.map((u) => `
-            <span class="foto-mini" data-url="${u}" style="background-image:url('${miniatura(u, 160)}')">
-              <button type="button" class="foto-mini__quitar" data-accion="quitar-foto" aria-label="Quitar foto">✕</button>
+            <span class="foto-celda">
+              <span class="foto-mini" data-url="${esc(sinColor(u))}" style="background-image:url('${miniatura(sinColor(u), 160)}')">
+                <button type="button" class="foto-mini__quitar" data-accion="quitar-foto" aria-label="Quitar foto">✕</button>
+              </span>
+              <select class="foto-color" aria-label="Color de esta foto">${opcionesColorFoto(coloresDe(p), colorDeFoto(u))}</select>
             </span>`).join("")}
         </div>
         <!-- Botones de foto: el <input type="file"> va escondido y la etiqueta hace de botón bonito -->
@@ -686,6 +693,29 @@ function filaVarianteHTML(v = { talla: "", color: "", stock: 1 }) {
     </div>`;
 }
 
+// Quita los repetidos: new Set() es un costal que no acepta dos iguales
+function sinRepetir(lista) { return [...new Set(lista)]; }
+
+// ===== FOTO POR COLOR =====
+// Manzanita: un post-it pegado en la foto. Al link le agregamos "#Rojo" al final
+// (ej: ...CA01.jpg#Rojo). El navegador ignora lo que va después de "#", así que
+// la foto carga igual, y el catálogo lee el post-it para saber de qué color es.
+const sinColor = (url) => String(url || "").split("#")[0].trim();
+const colorDeFoto = (url) => { const p = String(url || "").split("#"); return p.length > 1 ? decodeURIComponent(p[1]).trim() : ""; };
+const conColor = (url, color) => (url ? sinColor(url) + (color ? "#" + encodeURIComponent(color) : "") : "");
+
+// Las opciones del <select> de color de una foto: los colores de las filas del formulario
+function opcionesColorFoto(colores, elegido) {
+  const lista = sinRepetir([...colores, elegido].filter((c) => c));
+  return `<option value="">Color: todos</option>` +
+    lista.map((c) => `<option value="${esc(c)}" ${c === elegido ? "selected" : ""}>${esc(c)}</option>`).join("");
+}
+// Vuelve a llenar los <select> de color de las fotos de un formulario (si escribieron un color nuevo)
+function refrescarSelectsColor(form) {
+  const colores = sinRepetir(leerVariantes(form).map((v) => v.color).filter((c) => c));
+  form.querySelectorAll("select.foto-color").forEach((sel) => { sel.innerHTML = opcionesColorFoto(colores, sel.value); });
+}
+
 // Lee las filas de un formulario → lista de variantes.
 // · Talla vacía = "Única" (carteras, accesorios).
 // · "L, XL, 2XL" en una fila = 3 tallas con el mismo color y stock.
@@ -702,6 +732,15 @@ function leerVariantes(form) {
   });
   return lista;
 }
+
+const coloresDe = (p) => sinRepetir((p.variantes || []).map((v) => String(v.color || "").trim()).filter((c) => c));
+
+// Si escriben un color nuevo en las filas, aparece en los <select> de las fotos
+["lista", "form-agregar"].forEach((donde) => {
+  document.getElementById(donde).addEventListener("change", (evento) => {
+    if (evento.target.classList.contains("v-color")) refrescarSelectsColor(evento.target.closest("form"));
+  });
+});
 
 // La línea gris de cada producto: id · precio · stock · OCULTO
 function resumen(p) {
@@ -761,7 +800,7 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
     form.querySelector(".variante:last-child .v-talla").focus();
   }
   if (accion === "quitar-fila") boton.closest(".variante").remove();
-  if (accion === "quitar-foto") boton.closest(".foto-mini").remove();   // se borra de verdad al Guardar
+  if (accion === "quitar-foto") boton.closest(".foto-celda").remove();   // se borra de verdad al Guardar
 
   if (accion === "compartir") {
     // El link directo al producto en el catálogo: ...index.html?p=ZA01
@@ -805,8 +844,14 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
   if (!esAdmin()) { delete cambios.precio; delete cambios.precio_oferta; }
   // Las filas de tallas/colores → lista de variantes
   const variantes = leerVariantes(form);
-  // Fotos extra que siguen en pantalla (las que no se quitaron con ✕)
-  const fotosQueQuedan = [...form.querySelectorAll(".foto-mini[data-url]")].map((el) => el.dataset.url);
+  // Fotos extra que siguen en pantalla (las que no se quitaron con ✕), cada una con su color
+  const fotosQueQuedan = [...form.querySelectorAll(".foto-mini[data-url]")]
+    .map((el) => conColor(el.dataset.url, el.closest(".foto-celda").querySelector(".foto-color").value));
+  // El color de la foto principal (si cambió solo el color, igual se guarda)
+  const selPrincipal = form.querySelector('select.foto-color[data-foto="principal"]');
+  const colorPrincipal = selPrincipal ? selPrincipal.value : "";
+  const anterior = productos.find((x) => x.id === id);
+  if (anterior && anterior.foto_url) cambios.foto_url = conColor(anterior.foto_url, colorPrincipal);
 
   // 6b. Revisión rápida antes de mandar
   const error = (texto) => {
@@ -826,7 +871,7 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     mensaje.textContent = "Subiendo foto principal…";
     const subida = await subirFoto(f.foto.files[0], id);
     if (!subida.ok) return error(subida.error);
-    cambios.foto_url = subida.url;
+    cambios.foto_url = conColor(subida.url, colorPrincipal);
   }
   const nuevas = [...f.fotos_extra.files];
   for (let i = 0; i < nuevas.length; i++) {
@@ -878,21 +923,31 @@ formAgregar.elements.foto.addEventListener("change", (evento) => {
 // Fotos extra: las juntamos en una lista NUESTRA (no la del input), así se
 // pueden elegir en varias tandas sin que la segunda borre la primera.
 let extrasElegidas = [];
+let extrasColores = [];      // el color de cada foto extra (mismo orden que extrasElegidas)
 formAgregar.elements.fotos_extra.addEventListener("change", (evento) => {
   extrasElegidas.push(...evento.target.files);
+  while (extrasColores.length < extrasElegidas.length) extrasColores.push("");
   evento.target.value = "";                  // vaciamos el input para poder elegir otra vez
   dibujarExtrasPrevia();
   const tira = document.getElementById("fotos-tira");
   tira.scrollTo({ left: tira.scrollWidth, behavior: "smooth" });   // mostramos las recién agregadas
 });
 function dibujarExtrasPrevia() {
+  const colores = sinRepetir(leerVariantes(formAgregar).map((v) => v.color).filter((c) => c));
   document.getElementById("extras-previa").innerHTML = extrasElegidas
     .map((a, i) => `
-      <span class="foto-extra">
-        <img src="${URL.createObjectURL(a)}" alt="Foto extra ${i + 1}">
-        <button type="button" class="foto-mini__quitar" data-accion="quitar-extra" data-i="${i}" aria-label="Quitar foto">✕</button>
+      <span class="foto-celda">
+        <span class="foto-extra">
+          <img src="${URL.createObjectURL(a)}" alt="Foto extra ${i + 1}">
+          <button type="button" class="foto-mini__quitar" data-accion="quitar-extra" data-i="${i}" aria-label="Quitar foto">✕</button>
+        </span>
+        <select class="foto-color" data-extra="${i}" aria-label="Color de esta foto">${opcionesColorFoto(colores, extrasColores[i])}</select>
       </span>`).join("");
 }
+// Al elegir el color de una foto extra, lo anotamos en su lista
+document.getElementById("extras-previa").addEventListener("change", (evento) => {
+  if (evento.target.dataset.extra !== undefined) extrasColores[Number(evento.target.dataset.extra)] = evento.target.value;
+});
 // Filas de color/talla del formulario "Agregar": empieza con una vacía
 function filasAgregarIniciales() {
   document.getElementById("variantes-agregar").innerHTML = filaVarianteHTML({ talla: "", color: "", stock: 1 });
@@ -917,6 +972,7 @@ formAgregar.addEventListener("click", (evento) => {
   }
   if (boton.dataset.accion === "quitar-extra") {
     extrasElegidas.splice(Number(boton.dataset.i), 1);
+    extrasColores.splice(Number(boton.dataset.i), 1);
     dibujarExtrasPrevia();
   }
   if (boton.dataset.accion === "quitar-fila") {
@@ -928,7 +984,9 @@ function limpiarAgregar() {
   formAgregar.reset();
   document.getElementById("vista-previa").hidden = true;
   extrasElegidas = [];
+  extrasColores = [];
   dibujarExtrasPrevia();
+  refrescarSelectsColor(formAgregar);
   filasAgregarIniciales();
 }
 
@@ -969,6 +1027,7 @@ formAgregar.addEventListener("submit", async (evento) => {
   // Una fila por color (y talla). Ej. cartera: [Única·Beige·3, Única·Negro·2]
   const variantes = leerVariantes(formAgregar);
   const extras = [...extrasElegidas];
+  const colorPrincipal = f.color_principal.value;
 
   if (!archivo) {
     mensaje.className = "guardado guardado--error";
@@ -1001,17 +1060,18 @@ formAgregar.addEventListener("submit", async (evento) => {
     mensaje.textContent = `Subiendo foto extra ${i + 1} de ${extras.length}…`;
     const otra = await subirFoto(extras[i], `${creado.id}-${Math.random().toString(36).slice(2, 7)}`);
     if (!otra.ok) return fallo(`${creado.id} se creó, pero una foto extra no subió: ${otra.error}. Ábrelo abajo y agrégala.`);
-    urlsExtra.push(otra.url);
+    urlsExtra.push(conColor(otra.url, extrasColores[i]));
   }
 
   // 3) Guardar los links en la fila
   mensaje.textContent = "Guardando fotos…";
   const fotos = urlsExtra.join(", ");
-  const guardado = await enviar({ accion: "guardarProducto", id: creado.id, producto: { foto_url: subida.url, fotos } });
+  const fotoPrincipal = conColor(subida.url, colorPrincipal);
+  const guardado = await enviar({ accion: "guardarProducto", id: creado.id, producto: { foto_url: fotoPrincipal, fotos } });
   if (!guardado.ok) return fallo(guardado.error);
 
   // ¡Listo! Lo sumamos a la lista y limpiamos el formulario
-  productos.push({ ...producto, id: creado.id, precio_oferta: "", foto_url: subida.url, fotos, variantes });
+  productos.push({ ...producto, id: creado.id, precio_oferta: "", foto_url: fotoPrincipal, fotos, variantes });
   limpiarAgregar();
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");   // por si era una categoría nueva
   formAgregar.elements.categoria_nueva.hidden = true;

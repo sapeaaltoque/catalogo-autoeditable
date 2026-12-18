@@ -552,3 +552,6 @@ footer {
 .tabla-medidas thead th { font-size: 12px; color: var(--color-gris); font-weight: 700; }
 .tabla-medidas__elegida { background: var(--color-texto); color: var(--color-blanco); }
 @media (min-width: 960px) { .medidas { max-width: 560px; } }
+
+/* ===== Tallas disponibles en la tarjeta ===== */
+.tarjeta__tallas { margin: 4px 0 0; font-size: 12px; letter-spacing: .04em; color: var(--color-gris, #777); }

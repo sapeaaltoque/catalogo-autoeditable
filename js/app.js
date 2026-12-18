@@ -321,6 +321,7 @@ function mostrarProductos(lista) {
           <div class="foto">${fotoHTML(p, 400)}${segundaFotoHTML(p)}${etiqueta}</div>
           <h2>${p.nombre}</h2>
           ${precioHTML}
+          ${tallasTarjetaHTML(p)}
         </article>`;
     })
     .join("");
@@ -358,6 +359,23 @@ function segundaFotoHTML(p) {
 function todasLasFotos(p) {
   const extra = String(p.fotos || "").split(",").map((u) => u.trim()).filter((u) => u !== "");
   return [p.foto_url, ...extra].filter((u) => u);
+}
+
+// FOTO POR COLOR: el panel le pega a cada foto su color al final del link,
+// después de un "#" (ej: ...CA01.jpg#Rojo). Es como un post-it en la foto:
+// el navegador ignora lo que va después de "#", así que la foto carga igual.
+function colorDeFoto(url) {
+  const partes = String(url || "").split("#");
+  return partes.length > 1 ? decodeURIComponent(partes[1]).trim() : "";
+}
+
+// Tallas disponibles en la tarjeta (ej: "L · XL · 2XL"). Las que no tienen
+// stock no salen. Carteras y accesorios ("Única") no muestran nada.
+function tallasTarjetaHTML(p) {
+  const tallas = sinRepetir((p.variantes || []).filter((v) => Number(v.stock) > 0).map((v) => String(v.talla).trim()));
+  const reales = tallas.filter((t) => t && !["única", "unica"].includes(t.toLowerCase()));
+  if (!reales.length) return "";
+  return `<p class="tarjeta__tallas">${reales.join(" · ")}</p>`;
 }
 
 // Galería del detalle: si hay 1 foto, igual que antes; si hay varias,
@@ -449,6 +467,8 @@ function abrirDetalle(id) {
   // la pestaña Pedidos, así la dueña sabe qué mensaje es de qué pedido.
   codigoPedido = CONFIG.prefijoPedido + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
 
+  document.getElementById("detalle-cuerpo").innerHTML = "";   // que no "herede" la galería del producto anterior
+  saltarAlColor = Boolean(colorElegido);                      // si tiene un solo color, a su foto
   dibujarDetalle();
   ventana.showModal();
 }
@@ -475,13 +495,16 @@ document.getElementById("detalle-cuerpo").addEventListener("click", (evento) => 
   }
   if (!chip || chip.disabled) return;
   if (chip.dataset.talla) tallaElegida = chip.dataset.talla;
-  if (chip.dataset.color) colorElegido = chip.dataset.color;
+  if (chip.dataset.color) { colorElegido = chip.dataset.color; saltarAlColor = true; }
   dibujarDetalle();
 });
 
 // 5.4 Dibuja la ventana según lo que está elegido
+let saltarAlColor = false;     // true justo después de tocar un color: la galería va a su foto
 function dibujarDetalle() {
   const p = productoAbierto;
+  const tiraAntes = document.querySelector(".galeria__tira");
+  const fotoAntes = tiraAntes ? Math.round(tiraAntes.scrollLeft / tiraAntes.clientWidth) : 0;
   const variantes = p.variantes || [];
   const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
 
@@ -547,7 +570,17 @@ function dibujarDetalle() {
   // Contador de la galería: al deslizar, calculamos en qué foto vamos
   const tira = document.querySelector(".galeria__tira");
   if (tira) {
+    // ¿A qué foto vamos? Si tocó un color con foto propia, a esa; si no, donde estaba
+    let ir = fotoAntes;
+    if (saltarAlColor) {
+      const i = todasLasFotos(p).findIndex((u) => colorDeFoto(u) === colorElegido);
+      if (i >= 0) ir = i;
+    }
+    saltarAlColor = false;
+    tira.scrollLeft = ir * tira.clientWidth;
+    document.querySelector(".galeria__contador").textContent = `${ir + 1} / ${tira.children.length}`;
     tira.addEventListener("scroll", () => {
+      if (!tira.isConnected || !tira.clientWidth) return;   // tira vieja (ya se redibujó): no tocar el contador
       const n = Math.round(tira.scrollLeft / tira.clientWidth) + 1;
       document.querySelector(".galeria__contador").textContent = `${n} / ${tira.children.length}`;
     });
