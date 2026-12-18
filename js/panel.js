@@ -1092,6 +1092,19 @@ function ponerColorFoto(cual, color) {
     dibujarExtrasPrevia();
   }
 }
+// Al quitar una foto, también se van las tallas de su color
+// (salvo que otra foto que queda sea del mismo color: ahí las tallas siguen sirviendo)
+function quitarTallasDelColor(color) {
+  if (!color) return;
+  const c = color.trim().toLowerCase();
+  const quedan = [formAgregar.elements.color_principal.value, ...extrasColores]
+    .some((otro) => (otro || "").trim().toLowerCase() === c);
+  if (quedan) return;
+  document.querySelectorAll("#variantes-agregar .variante").forEach((fila) => {
+    if (fila.querySelector(".v-color").value.trim().toLowerCase() === c) fila.remove();
+  });
+  if (!document.querySelector("#variantes-agregar .variante")) filasAgregarIniciales();   // siempre queda una
+}
 // Filas de color/talla del formulario "Agregar": empieza con una vacía
 function filasAgregarIniciales() {
   document.getElementById("variantes-agregar").innerHTML = filaVarianteHTML({ talla: "", color: "", stock: 1 });
@@ -1100,13 +1113,6 @@ filasAgregarIniciales();
 formAgregar.addEventListener("click", (evento) => {
   const boton = evento.target.closest("[data-accion]");
   if (!boton) return;
-  if (boton.dataset.accion === "agregar-fila") {
-    // La fila nueva copia la talla de la última (en carteras queda vacía = Única) y el color se escribe
-    const filas = formAgregar.querySelectorAll(".variante");
-    const ultimaTalla = filas.length ? filas[filas.length - 1].querySelector(".v-talla").value : "";
-    document.getElementById("variantes-agregar").insertAdjacentHTML("beforeend", filaVarianteHTML({ talla: ultimaTalla, color: "", stock: 1 }));
-    formAgregar.querySelector(".variante:last-child .v-color").focus();
-  }
   if (boton.dataset.accion === "color-foto") {
     const cual = boton.dataset.foto;
     const archivo = cual === "principal" ? formAgregar.elements.foto.files[0] : extrasElegidas[Number(cual)];
@@ -1116,8 +1122,10 @@ formAgregar.addEventListener("click", (evento) => {
   }
   if (boton.dataset.accion === "quitar-principal") {
     evento.preventDefault();                 // que no se abra el cuadro de elegir foto
+    const colorQuitado = formAgregar.elements.color_principal.value;
     formAgregar.elements.foto.value = "";
     formAgregar.elements.color_principal.value = "";
+    quitarTallasDelColor(colorQuitado);
     formAgregar.querySelector('[data-foto="principal"]').hidden = true;
     const vista = document.getElementById("vista-previa");
     vista.hidden = true;
@@ -1125,7 +1133,8 @@ formAgregar.addEventListener("click", (evento) => {
   }
   if (boton.dataset.accion === "quitar-extra") {
     extrasElegidas.splice(Number(boton.dataset.i), 1);
-    extrasColores.splice(Number(boton.dataset.i), 1);
+    const [colorQuitado] = extrasColores.splice(Number(boton.dataset.i), 1);
+    quitarTallasDelColor(colorQuitado);
     dibujarExtrasPrevia();
   }
   if (boton.dataset.accion === "quitar-fila") {
