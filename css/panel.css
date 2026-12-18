@@ -748,3 +748,52 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 }
 .fotos .foto-celda { width: 72px; }
 .fotos .foto-color { font-size: 11px; padding: 2px 4px; }
+
+/* Botón debajo de cada foto: "Beige ✎" (abre la ventanita de color y tallas) */
+.foto-color-btn {
+  width: 100%; padding: 5px 6px; font: inherit; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--color-borde); border-radius: 8px; background: var(--color-blanco); color: var(--color-texto);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.foto-color-btn:hover { border-color: var(--color-primario); }
+/* Ventanita de color y tallas */
+.color-foto { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: start; }
+.color-foto img { width: 110px; aspect-ratio: 1 / 1; object-fit: contain; border-radius: var(--radio-foto); background: var(--color-foto); }
+.color-foto__datos { display: grid; gap: 8px; }
+.color-foto__unica { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.variante--talla { grid-template-columns: 1fr 90px 36px; }
+.color--unica .c-talla { display: none; }
+.color--unica .variante--talla { grid-template-columns: 1fr 36px; }
+.color--unica [data-accion="mas-talla"], .color--unica [data-accion="copiar-tallas"] { display: none; }
+.color-acciones { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.color-acciones [hidden], .foto-color-btn[hidden] { display: none; }
+
+/* "Agregar producto nuevo": que se vea de lejos */
+#agregar { border-radius: 16px; overflow: visible; background: transparent; box-shadow: none; }
+#agregar > summary {
+  border: 2px solid var(--color-primario); border-radius: 16px; background: #fbf2f4;
+  box-shadow: 0 6px 16px rgba(168, 92, 114, .22), 0 2px 4px rgba(0, 0, 0, .06);   /* sombra = "flotando" */
+  transition: transform .15s, box-shadow .15s, background .15s;
+}
+#agregar > summary:hover {
+  background: #f6e8ec; transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(168, 92, 114, .28), 0 3px 6px rgba(0, 0, 0, .08);
+}
+#agregar > summary:active { transform: translateY(0) scale(.99); }
+#agregar[open] > summary { margin-bottom: 10px; }
+#agregar[open] > form { background: var(--color-blanco); border-radius: 16px; box-shadow: 0 2px 8px rgba(0, 0, 0, .05); }
+/* Ventanita de color: botones más abajo y "+ Agregar otra talla" más grande */
+#form-color .color-acciones { margin-top: 6px; }
+#form-color .color-acciones .btn-texto { font-size: 15px; font-weight: 600; padding: 6px 0; }
+#form-color .botones { margin-top: 28px; }
+/* "Nueva venta en tienda" (Pedidos): mismo botón flotante que "Agregar producto nuevo" */
+#abrir-venta {
+  border: 2px solid var(--color-primario); border-radius: 16px; background: #fbf2f4;
+  box-shadow: 0 6px 16px rgba(168, 92, 114, .22), 0 2px 4px rgba(0, 0, 0, .06);
+  transition: transform .15s, box-shadow .15s, background .15s;
+}
+#abrir-venta:hover {
+  background: #f6e8ec; transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(168, 92, 114, .28), 0 3px 6px rgba(0, 0, 0, .08);
+}
+#abrir-venta:active { transform: translateY(0) scale(.99); }

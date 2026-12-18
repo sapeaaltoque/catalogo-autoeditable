@@ -919,21 +919,34 @@ formAgregar.elements.foto.addEventListener("change", (evento) => {
   if (!archivo) return;
   vista.src = URL.createObjectURL(archivo);   // un link temporal a la foto del celular
   vista.hidden = false;
+  const botonColor = formAgregar.querySelector('[data-foto="principal"]');
+  botonColor.hidden = false;
+  if (!formAgregar.elements.color_principal.value) botonColor.innerHTML = textoColorFoto(undefined);
+  // Apenas elige la foto: ¿de qué color es y qué tallas hay?
+  abrirColorFoto(archivo, formAgregar.elements.color_principal.value).then((r) => { if (r) ponerColorFoto("principal", r.color); });
 });
 // Fotos extra: las juntamos en una lista NUESTRA (no la del input), así se
 // pueden elegir en varias tandas sin que la segunda borre la primera.
 let extrasElegidas = [];
 let extrasColores = [];      // el color de cada foto extra (mismo orden que extrasElegidas)
 formAgregar.elements.fotos_extra.addEventListener("change", (evento) => {
+  const desde = extrasElegidas.length;
   extrasElegidas.push(...evento.target.files);
-  while (extrasColores.length < extrasElegidas.length) extrasColores.push("");
+  while (extrasColores.length < extrasElegidas.length) extrasColores.push(undefined);   // undefined = aún sin elegir
   evento.target.value = "";                  // vaciamos el input para poder elegir otra vez
   dibujarExtrasPrevia();
   const tira = document.getElementById("fotos-tira");
   tira.scrollTo({ left: tira.scrollWidth, behavior: "smooth" });   // mostramos las recién agregadas
+  // Una ventanita por cada foto nueva, una tras otra (si cierra con ✕, las demás quedan para después)
+  (async () => {
+    for (let i = desde; i < extrasElegidas.length; i++) {
+      const r = await abrirColorFoto(extrasElegidas[i], "");
+      if (!r) break;
+      ponerColorFoto(String(i), r.color);
+    }
+  })();
 });
 function dibujarExtrasPrevia() {
-  const colores = sinRepetir(leerVariantes(formAgregar).map((v) => v.color).filter((c) => c));
   document.getElementById("extras-previa").innerHTML = extrasElegidas
     .map((a, i) => `
       <span class="foto-celda">
@@ -941,13 +954,144 @@ function dibujarExtrasPrevia() {
           <img src="${URL.createObjectURL(a)}" alt="Foto extra ${i + 1}">
           <button type="button" class="foto-mini__quitar" data-accion="quitar-extra" data-i="${i}" aria-label="Quitar foto">✕</button>
         </span>
-        <select class="foto-color" data-extra="${i}" aria-label="Color de esta foto">${opcionesColorFoto(colores, extrasColores[i])}</select>
+        <button type="button" class="foto-color-btn" data-accion="color-foto" data-foto="${i}">${textoColorFoto(extrasColores[i])}</button>
       </span>`).join("");
 }
-// Al elegir el color de una foto extra, lo anotamos en su lista
-document.getElementById("extras-previa").addEventListener("change", (evento) => {
-  if (evento.target.dataset.extra !== undefined) extrasColores[Number(evento.target.dataset.extra)] = evento.target.value;
+// Lo que dice el botón debajo de cada foto: su color, o "Elegir color"
+function textoColorFoto(color) {
+  if (color === undefined || color === null) return "Elegir color";
+  return color ? `${esc(color)} ✎` : "Todos los colores ✎";
+}
+
+// ===== VENTANITA "COLOR Y TALLAS DE ESTA FOTO" =====
+// Manzanita: como etiquetar cada prenda al sacarla de la caja. Eliges la foto,
+// sale la ventanita, escribes "Beige" + sus tallas y stock, y listo: las filas
+// de abajo se llenan solas. Así con cada foto.
+const dialogoColor = document.getElementById("dialogo-color");
+const formColor = document.getElementById("form-color");
+let resolverColor = null;              // la "promesa" de la ventanita (te aviso cuando termine)
+let colorAnterior = "";                // para el botón "Usar las mismas tallas de…"
+
+function filaTallaHTML(talla = "", stock = 1) {
+  return `
+    <div class="variante variante--talla">
+      <input class="c-talla" type="text" placeholder="Talla (ej: L)" value="${esc(talla)}" aria-label="Talla">
+      <input class="c-stock" type="number" min="0" step="1" inputmode="numeric" value="${stock}" aria-label="Stock">
+      <button type="button" class="variante__quitar" data-accion="quitar-talla" aria-label="Quitar">✕</button>
+    </div>`;
+}
+// Las filas de "Agregar" que ya tienen este color → para volver a editarlas
+const filasDelColor = (color) => leerVariantes(formAgregar).filter((v) => v.color.toLowerCase() === color.toLowerCase());
+function llenarTallasColor(filas) {
+  const unica = filas.length > 0 && filas.every((v) => v.talla === "Única");
+  formColor.elements.unica.checked = unica;
+  document.getElementById("color-tallas").innerHTML = (filas.length ? filas : [{ talla: "", stock: 1 }])
+    .map((v) => filaTallaHTML(unica ? "" : v.talla, v.stock)).join("");
+  marcarUnica();
+}
+function marcarUnica() {
+  const unica = formColor.elements.unica.checked;
+  formColor.classList.toggle("color--unica", unica);
+  if (unica) {                                      // sin talla: una sola fila de stock
+    const filas = document.querySelectorAll("#color-tallas .variante");
+    filas.forEach((f, i) => { if (i > 0) f.remove(); });
+  }
+}
+
+// Abre la ventanita para una foto. Devuelve { color } (o null si la cerró sin elegir)
+function abrirColorFoto(archivoOUrl, colorActual) {
+  const img = document.getElementById("color-foto-img");
+  img.src = typeof archivoOUrl === "string" ? archivoOUrl : URL.createObjectURL(archivoOUrl);
+  const colores = sinRepetir(leerVariantes(formAgregar).map((v) => v.color).filter((c) => c));
+  document.getElementById("lista-colores").innerHTML = colores.map((c) => `<option value="${esc(c)}">`).join("");
+  formColor.elements.color.value = colorActual || "";
+  llenarTallasColor(colorActual ? filasDelColor(colorActual) : []);
+  // "Usar las mismas tallas de Beige": copia las tallas del último color (stock 1 para ajustar)
+  const copiar = formColor.querySelector('[data-accion="copiar-tallas"]');
+  copiar.hidden = !colorAnterior || colorAnterior === colorActual || filasDelColor(colorAnterior).every((v) => v.talla === "Única");
+  copiar.textContent = `↺ Usar las mismas tallas de ${colorAnterior}`;
+  formColor.querySelector(".guardado").textContent = "";
+  dialogoColor.showModal();
+  setTimeout(() => formColor.elements.color.focus(), 50);
+  return new Promise((resolver) => { resolverColor = resolver; });
+}
+function cerrarColorFoto(resultado) {
+  dialogoColor.close();
+  if (resolverColor) { resolverColor(resultado); resolverColor = null; }
+}
+
+// Si escribe un color que ya existe, trae sus tallas para corregirlas
+formColor.elements.color.addEventListener("change", () => {
+  const filas = filasDelColor(formColor.elements.color.value.trim());
+  if (filas.length) llenarTallasColor(filas);
 });
+formColor.elements.unica.addEventListener("change", marcarUnica);
+formColor.addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-accion]");
+  if (!boton) return;
+  const accion = boton.dataset.accion;
+  if (accion === "mas-talla") {
+    document.getElementById("color-tallas").insertAdjacentHTML("beforeend", filaTallaHTML());
+    document.querySelector("#color-tallas .variante:last-child .c-talla").focus();
+  }
+  if (accion === "quitar-talla") {
+    boton.closest(".variante").remove();
+    if (!document.querySelector("#color-tallas .variante")) llenarTallasColor([]);
+  }
+  if (accion === "copiar-tallas") {
+    llenarTallasColor(filasDelColor(colorAnterior).map((v) => ({ talla: v.talla, stock: 1 })));
+  }
+  if (accion === "todos-colores") cerrarColorFoto({ color: "" });
+});
+document.getElementById("color-cerrar").addEventListener("click", () => cerrarColorFoto(null));
+dialogoColor.addEventListener("cancel", (evento) => { evento.preventDefault(); cerrarColorFoto(null); });   // tecla Esc
+
+// "Listo": revisa, y pasa las tallas de este color a las filas de abajo
+formColor.addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  const mensaje = formColor.querySelector(".guardado");
+  const color = formColor.elements.color.value.trim();
+  const unica = formColor.elements.unica.checked;
+  let tallas = [...document.querySelectorAll("#color-tallas .variante")].map((f) => ({
+    talla: unica ? "Única" : f.querySelector(".c-talla").value.trim(),
+    stock: Number(f.querySelector(".c-stock").value || 0),
+  }));
+  // Filas que quedaron sin talla (ej. la primera vacía): se ignoran si hay otras con talla
+  if (tallas.some((t) => t.talla)) tallas = tallas.filter((t) => t.talla);
+  const error = (texto) => {
+    mensaje.className = "guardado guardado--error";
+    mensaje.textContent = texto;
+    mensaje.scrollIntoView({ block: "nearest" });            // que se vea el aviso
+  };
+  if (!color) { formColor.elements.color.focus(); return error("Escribe el color (o toca «Es de todos los colores»)."); }
+  if (!tallas.some((t) => t.talla)) return error("Escribe al menos una talla (o marca «Sin talla»).");
+
+  // Las filas viejas de este color se reemplazan por las nuevas
+  const contenedor = document.getElementById("variantes-agregar");
+  contenedor.querySelectorAll(".variante").forEach((fila) => {
+    const c = fila.querySelector(".v-color").value.trim().toLowerCase();
+    const t = fila.querySelector(".v-talla").value.trim();
+    if (c === color.toLowerCase() || (!c && !t)) fila.remove();      // también la fila vacía del inicio
+  });
+  contenedor.insertAdjacentHTML("beforeend", tallas.map((t) =>
+    filaVarianteHTML({ talla: t.talla === "Única" ? "" : t.talla, color, stock: t.stock })).join(""));
+  if (!contenedor.querySelector(".variante")) filasAgregarIniciales();
+  colorAnterior = color;
+  cerrarColorFoto({ color });
+});
+
+// Le pone el color a una foto (la principal o una extra) y actualiza su botón
+function ponerColorFoto(cual, color) {
+  if (cual === "principal") {
+    formAgregar.elements.color_principal.value = color;
+    const boton = formAgregar.querySelector('[data-foto="principal"]');
+    boton.innerHTML = textoColorFoto(color);
+    boton.hidden = false;
+  } else {
+    extrasColores[Number(cual)] = color;
+    dibujarExtrasPrevia();
+  }
+}
 // Filas de color/talla del formulario "Agregar": empieza con una vacía
 function filasAgregarIniciales() {
   document.getElementById("variantes-agregar").innerHTML = filaVarianteHTML({ talla: "", color: "", stock: 1 });
@@ -963,9 +1107,18 @@ formAgregar.addEventListener("click", (evento) => {
     document.getElementById("variantes-agregar").insertAdjacentHTML("beforeend", filaVarianteHTML({ talla: ultimaTalla, color: "", stock: 1 }));
     formAgregar.querySelector(".variante:last-child .v-color").focus();
   }
+  if (boton.dataset.accion === "color-foto") {
+    const cual = boton.dataset.foto;
+    const archivo = cual === "principal" ? formAgregar.elements.foto.files[0] : extrasElegidas[Number(cual)];
+    const actual = cual === "principal" ? formAgregar.elements.color_principal.value : (extrasColores[Number(cual)] || "");
+    if (archivo) abrirColorFoto(archivo, actual).then((r) => { if (r) ponerColorFoto(cual, r.color); });
+    return;
+  }
   if (boton.dataset.accion === "quitar-principal") {
     evento.preventDefault();                 // que no se abra el cuadro de elegir foto
     formAgregar.elements.foto.value = "";
+    formAgregar.elements.color_principal.value = "";
+    formAgregar.querySelector('[data-foto="principal"]').hidden = true;
     const vista = document.getElementById("vista-previa");
     vista.hidden = true;
     vista.removeAttribute("src");
@@ -985,8 +1138,10 @@ function limpiarAgregar() {
   document.getElementById("vista-previa").hidden = true;
   extrasElegidas = [];
   extrasColores = [];
+  colorAnterior = "";
+  formAgregar.elements.color_principal.value = "";
+  formAgregar.querySelector('[data-foto="principal"]').hidden = true;
   dibujarExtrasPrevia();
-  refrescarSelectsColor(formAgregar);
   filasAgregarIniciales();
 }
 
@@ -1060,7 +1215,7 @@ formAgregar.addEventListener("submit", async (evento) => {
     mensaje.textContent = `Subiendo foto extra ${i + 1} de ${extras.length}…`;
     const otra = await subirFoto(extras[i], `${creado.id}-${Math.random().toString(36).slice(2, 7)}`);
     if (!otra.ok) return fallo(`${creado.id} se creó, pero una foto extra no subió: ${otra.error}. Ábrelo abajo y agrégala.`);
-    urlsExtra.push(conColor(otra.url, extrasColores[i]));
+    urlsExtra.push(conColor(otra.url, extrasColores[i] || ""));
   }
 
   // 3) Guardar los links en la fila
