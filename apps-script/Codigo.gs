@@ -114,6 +114,11 @@ function doPost(e) {
         if (rol !== "admin") filas.forEach((f) => { delete f.costo; });
         return responder({ ok: true, pedidos: filas });
       }
+      case "crearVenta":
+        return responder({ ok: true, pedido_id: crearVenta(sobre) });
+      case "editarLineas":
+        editarLineas(sobre);
+        return responder({ ok: true });
       case "actualizarPedido":
         actualizarPedido(sobre);
         return responder({ ok: true });
@@ -358,7 +363,10 @@ function firmarSubida(nombreFoto, carpeta) {
 // y todas comparten el mismo pedido_id (como los renglones de una boleta).
 const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla", "color",
   "cantidad", "precio", "costo", "estado", "fecha_pago", "cliente", "celular", "notas", "stock_descontado",
-  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado"];
+  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen"];
+
+// Cómo pagó (para cuadrar la caja por medio de pago)
+const METODOS_PAGO = ["Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Pago link"];
 
 // Estados en los que la prenda YA NO está disponible para otra clienta
 const ESTADOS_SIN_STOCK = ["Separado", "Pagado", "Entregado"];
@@ -416,6 +424,7 @@ function registrarPedido(p) {
       costo: producto.costo === undefined ? "" : producto.costo,   // la hoja Pedidos es privada
       estado: "Nuevo",
       stock_descontado: false,
+      origen: "Web",
     });
   });
 }
@@ -428,7 +437,9 @@ function actualizarPedido(sobre) {
   const filas = filasDe(hoja, "pedido_id", sobre.pedido_id);
   if (filas.length === 0) throw new Error("No existe el pedido " + sobre.pedido_id);
 
-  const PERMITIDOS = ["estado", "cliente", "celular", "notas", "adelanto", "fecha_limite"];
+  const PERMITIDOS = ["estado", "cliente", "celular", "notas", "adelanto", "fecha_limite", "metodo_pago"];
+  if ("metodo_pago" in sobre.cambios && sobre.cambios.metodo_pago !== "" &&
+      METODOS_PAGO.indexOf(sobre.cambios.metodo_pago) === -1) throw new Error("Método de pago inválido");
   filas.forEach((fila) => {
     PERMITIDOS.forEach((campo) => {
       if (campo in sobre.cambios) {
@@ -465,6 +476,150 @@ function actualizarPedido(sobre) {
     }
     if (sobre.cambios.estado === "Cancelado" && yaDescontado) {
       if (moverStock(hoja, fila, +1)) celdaDescontado.setValue(false);
+    }
+  });
+}
+
+// ===================== VENTA EN TIENDA y CAMBIAR PRENDAS =====================
+// Precio que paga la clienta según la hoja (el de oferta si hay)
+function precioDe(producto) {
+  return producto.precio_oferta !== "" && producto.precio_oferta < producto.precio
+    ? producto.precio_oferta : producto.precio;
+}
+
+// Revisa la lista de prendas que manda el panel y la "limpia"
+function limpiarItems(items, productos) {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 30) throw new Error("Agrega al menos una prenda");
+  return items.map((item) => {
+    const producto = productos.find((x) => String(x.id) === String(item.producto_id));
+    if (!producto) throw new Error("No existe el producto " + item.producto_id);
+    const cantidad = Math.floor(Number(item.cantidad));
+    if (!(cantidad >= 1 && cantidad <= 50)) throw new Error("Cantidad inválida en " + producto.nombre);
+    return { producto: producto, talla: String(item.talla || ""), color: String(item.color || ""), cantidad: cantidad };
+  });
+}
+
+// ¿Alcanza el stock? "extra" = lo que se va a devolver antes (al cambiar prendas)
+// Manzanita: antes de vender, miras el colgador; si falta, no se vende.
+function revisarStock(items, extra) {
+  const filasV = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Variantes").getDataRange().getValues();
+  const t = filasV[0];
+  const llave = (id, talla, color) => [id, talla, color].map(String).join("|");
+  const stock = {};
+  filasV.slice(1).forEach((f) => {
+    stock[llave(f[t.indexOf("producto_id")], f[t.indexOf("talla")], f[t.indexOf("color")])] = Number(f[t.indexOf("stock")]) || 0;
+  });
+  const pide = {};
+  items.forEach((i) => {
+    const k = llave(i.producto.id, i.talla, i.color);
+    if (!(k in stock)) throw new Error(i.producto.nombre + ": no existe la talla " + i.talla + (i.color ? " · " + i.color : ""));
+    pide[k] = (pide[k] || 0) + i.cantidad;
+    const hay = stock[k] + ((extra || {})[k] || 0);
+    if (pide[k] > hay) throw new Error(i.producto.nombre + " " + i.talla + ": solo hay " + hay);
+  });
+}
+
+// Código único para ventas en tienda: T-XXXXX
+function codigoNuevo(hoja, letra) {
+  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let intento = 0; intento < 20; intento++) {
+    let c = letra + "-";
+    for (let i = 0; i < 5; i++) c += letras.charAt(Math.floor(Math.random() * letras.length));
+    if (filaDe(hoja, "pedido_id", c) === -1) return c;
+  }
+  throw new Error("No se pudo crear el código");
+}
+
+// Con clave (dueña o vendedora): venta en la tienda física.
+// Se anota como pedido (origen "Tienda") y pasa de frente a Pagado o Separado,
+// así el stock baja al instante y entra en la Caja de hoy.
+function crearVenta(sobre) {
+  const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
+  const items = limpiarItems(sobre.items, productos);
+  const estado = sobre.estado === "Separado" ? "Separado" : "Pagado";
+  if (METODOS_PAGO.indexOf(sobre.metodo_pago) === -1) throw new Error("Elige cómo pagó");
+  revisarStock(items);
+
+  const hoja = hojaPedidos();
+  const id = codigoNuevo(hoja, "T");
+  const fecha = new Date();
+  items.forEach((i) => {
+    agregarFila(hoja, {
+      pedido_id: id, fecha: fecha, producto_id: i.producto.id, producto: i.producto.nombre,
+      talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: i.cantidad,
+      precio: precioDe(i.producto), costo: i.producto.costo === undefined ? "" : i.producto.costo,
+      estado: "Nuevo", stock_descontado: false, origen: "Tienda",
+    });
+  });
+  // El resto (stock, fecha de pago, adelanto...) lo hace la misma receta de siempre
+  const cambios = {
+    estado: estado, metodo_pago: sobre.metodo_pago,
+    cliente: String(sobre.cliente || ""), celular: String(sobre.celular || ""), notas: String(sobre.notas || ""),
+  };
+  if (estado === "Separado") {
+    cambios.adelanto = Number(sobre.adelanto) || 0;
+    cambios.fecha_limite = String(sobre.fecha_limite || "");
+  }
+  actualizarPedido({ pedido_id: id, cambios: cambios });
+  return id;
+}
+
+// Con clave: la clienta cambió de idea. Se reemplazan las prendas del pedido.
+// Si el pedido ya había sacado stock (Separado/Pagado), primero se devuelven
+// las prendas viejas y luego se sacan las nuevas. Entregado/Cancelado no se tocan.
+function editarLineas(sobre) {
+  const hoja = hojaPedidos();
+  const filas = filasDe(hoja, "pedido_id", sobre.pedido_id);
+  if (filas.length === 0) throw new Error("No existe el pedido " + sobre.pedido_id);
+  const titulos = hoja.getRange(1, 1, 1, hoja.getLastColumn()).getValues()[0];
+  const viejas = filas.map((fila) => {
+    const valores = hoja.getRange(fila, 1, 1, titulos.length).getValues()[0];
+    const datos = {};
+    titulos.forEach((t, i) => { datos[t] = valores[i]; });
+    return { fila: fila, datos: datos };
+  });
+  const base = viejas[0].datos;
+  if (base.estado === "Entregado" || base.estado === "Cancelado") {
+    throw new Error("Un pedido " + base.estado + " ya no se puede cambiar");
+  }
+  const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
+  const items = limpiarItems(sobre.items, productos);
+  const descuenta = ESTADOS_SIN_STOCK.indexOf(base.estado) > -1;
+
+  // 1. Revisamos ANTES de mover nada (contando lo que se va a devolver)
+  if (descuenta) {
+    const extra = {};
+    viejas.forEach((v) => {
+      if (v.datos.stock_descontado !== true) return;
+      const k = [v.datos.producto_id, v.datos.talla, v.datos.color].map(String).join("|");
+      extra[k] = (extra[k] || 0) + (Number(v.datos.cantidad) || 1);
+    });
+    revisarStock(items, extra);
+  }
+  // 2. Devolvemos las prendas viejas al colgador
+  viejas.forEach((v) => { if (v.datos.stock_descontado === true) moverStock(hoja, v.fila, +1); });
+  // 3. Borramos las filas viejas (de abajo hacia arriba, para no saltar filas)
+  filas.slice().sort((a, b) => b - a).forEach((f) => hoja.deleteRow(f));
+  // 4. Escribimos las nuevas con los mismos datos del pedido (clienta, estado, fechas...)
+  const COMPARTIDOS = ["pedido_id", "fecha", "estado", "fecha_pago", "cliente", "celular", "notas",
+    "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen"];
+  items.forEach((i) => {
+    // Si la prenda ya estaba en el pedido, conserva su precio y costo de ese momento
+    const igual = viejas.find((v) => String(v.datos.producto_id) === String(i.producto.id) &&
+      String(v.datos.talla) === i.talla && String(v.datos.color) === i.color);
+    const fila = {};
+    COMPARTIDOS.forEach((t) => { fila[t] = base[t] === undefined ? "" : base[t]; });
+    Object.assign(fila, {
+      producto_id: i.producto.id, producto: i.producto.nombre,
+      talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: i.cantidad,
+      precio: igual ? igual.datos.precio : precioDe(i.producto),
+      costo: igual ? igual.datos.costo : (i.producto.costo === undefined ? "" : i.producto.costo),
+      stock_descontado: false,
+    });
+    agregarFila(hoja, fila);
+    if (descuenta) {
+      const nueva = hoja.getLastRow();
+      if (moverStock(hoja, nueva, -1)) hoja.getRange(nueva, columna(hoja, "stock_descontado")).setValue(true);
     }
   });
 }

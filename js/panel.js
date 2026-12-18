@@ -1151,19 +1151,25 @@ function pedidoHTML(p) {
         <span class="pedido__estado">${esc(p.estado)}</span>
         <span class="item__texto">
           <p class="item__nombre">${titulo}</p>
-          <p class="item__datos">${esc(p.pedido_id)} · ${fecha} · S/ ${p.total.toFixed(2)}${p.cliente ? " · " + esc(p.cliente) : ""}</p>
+          <p class="item__datos">${esc(p.pedido_id)} · ${fecha} · S/ ${p.total.toFixed(2)}${p.cliente ? " · " + esc(p.cliente) : ""}${p.origen === "Tienda" ? " · En tienda" : ""}${p.metodo_pago ? " · " + esc(p.metodo_pago) : ""}</p>
           ${esSeparado ? `<p class="item__datos pedido__saldo">Debe S/ ${sep.saldo.toFixed(2)} · ${sep.plazo}</p>` : ""}
         </span>
       </summary>
 
       <form class="editar" data-pedido="${esc(p.pedido_id)}">
+        <!-- Editor de prendas: aparece al tocar "Cambiar prendas" (y esconde la boleta) -->
+        <div class="prendas-editor" hidden></div>
         <ul class="boleta">${boleta}
           <li class="boleta__total"><span>Total</span><b>S/ ${p.total.toFixed(2)}</b></li>
           ${esSeparado ? `
           <li><span>Adelanto</span><b>− S/ ${sep.adelanto.toFixed(2)}</b></li>
           <li class="boleta__total"><span>Saldo por pagar</span><b>S/ ${sep.saldo.toFixed(2)}</b></li>` : ""}
         </ul>
+        ${editable(p) ? `<button type="button" class="btn-texto btn-cambiar-prendas" data-ed="abrir">${ico("carrito")} Cambiar prendas</button>` : ""}
         <div class="campos">
+          <label class="campo">Cómo pagó
+            <select name="metodo_pago">${opcionesPago(p.metodo_pago)}</select>
+          </label>
           <label class="campo">Estado
             <select name="estado">
               ${ESTADOS.map((e) => `<option ${e === p.estado ? "selected" : ""}>${e}</option>`).join("")}
@@ -1221,6 +1227,7 @@ document.getElementById("lista-pedidos").addEventListener("submit", async (event
     cliente: f.cliente.value.trim(),
     celular: f.celular.value.trim(),
     notas: f.notas.value.trim(),
+    metodo_pago: f.metodo_pago.value,
   };
   if (cambios.estado === "Separado") {
     cambios.adelanto = Number(f.adelanto.value || 0);
@@ -1253,14 +1260,17 @@ document.getElementById("lista-pedidos").addEventListener("submit", async (event
     nuevo.querySelector(".guardado").textContent = "✓ Pedido guardado.";
   }
   // Si cambió el stock: refrescamos los productos por detrás (conservando su costo)
-  if (cambios.estado !== "Nuevo") {
-    fetch(URL_API).then((x) => x.json()).then((lista) => {
-      lista.forEach((n) => { n.costo = (productos.find((v) => v.id === n.id) || {}).costo ?? ""; });
-      productos = lista;
-      dibujarLista();
-    });
-  }
+  if (cambios.estado !== "Nuevo") refrescarProductos();
 });
+
+// Trae otra vez los productos (para ver el stock nuevo), conservando su costo
+function refrescarProductos() {
+  return fetch(URL_API).then((x) => x.json()).then((lista) => {
+    lista.forEach((n) => { n.costo = (productos.find((v) => v.id === n.id) || {}).costo ?? ""; });
+    productos = lista;
+    dibujarLista();
+  });
+}
 
 // Al cambiar el estado a "Separado" aparecen los campos de adelanto y fecha
 document.getElementById("lista-pedidos").addEventListener("change", (evento) => {
@@ -1618,12 +1628,406 @@ function cajaHTML() {
       </div>
     </div>
     ${cobros.length ? `
+      <p class="subtitulo">Por forma de pago</p>
+      <ul class="boleta">
+        ${Object.entries(cobros.reduce((m, c) => {
+          const k = c.p.metodo_pago || "Sin anotar";
+          m[k] = (m[k] || 0) + c.monto;
+          return m;
+        }, {})).map(([metodo, monto]) => `<li><span>${esc(metodo)}</span><b>${soles(monto)}</b></li>`).join("")}
+      </ul>
+      <p class="subtitulo">Detalle</p>
       <ul class="boleta caja">
         ${cobros.map((c) => `
-          <li><span><b>${esc(c.p.pedido_id)}</b> · ${c.tipo}${c.p.cliente ? " · " + esc(c.p.cliente) : ""}
+          <li><span><b>${esc(c.p.pedido_id)}</b> · ${c.tipo}${c.p.origen === "Tienda" ? " en tienda" : ""}${c.p.metodo_pago ? " · " + esc(c.p.metodo_pago) : ""}${c.p.cliente ? " · " + esc(c.p.cliente) : ""}
             <small class="caja__detalle">${nombres(c.p)}</small></span>
             <b>${soles(c.monto)}</b></li>`).join("")}
         <li class="boleta__total"><span>Total</span><b>${soles(total)}</b></li>
       </ul>` : `<p class="contador">Hoy todavía no hay cobros anotados.</p>`}
-    <p class="pedido__ayuda">Compara este total con lo que hay en caja: efectivo + Yape + Plin + tarjeta + transferencias. Cuentan los pedidos marcados hoy como <b>Pagado</b> (o Entregado) y los adelantos de los <b>separados</b> de hoy. Una venta que no se anotó en el panel no sale aquí.</p>`;
+    <p class="pedido__ayuda">Compara cada forma de pago con lo que tienes: el efectivo con la caja, Yape y Plin con el celular, tarjeta con el POS. Cuentan los pedidos marcados hoy como <b>Pagado</b> (o Entregado) y los adelantos de los <b>separados</b> de hoy. Una venta que no se anotó en el panel no sale aquí.</p>`;
 }
+
+// =====================================================================
+// ===== VENTA EN TIENDA y CAMBIAR PRENDAS =====
+// Receta:
+//  1. Una "ventanita" (<dialog>) para buscar y elegir UNA prenda: talla, color y cantidad.
+//     elegirPrenda() devuelve una promesa: "te aviso cuando la clienta escoja".
+//  2. Una lista de prendas editable (− / + / ✕) que usan los dos: la venta nueva
+//     y el pedido que la clienta quiere cambiar.
+//  3. Al guardar, el Apps Script revisa el stock y lo mueve (nunca el panel).
+// =====================================================================
+const METODOS_PAGO = ["Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Pago link"];
+
+function opcionesPago(actual = "") {
+  return `<option value="">${actual ? "Sin anotar" : "Elegir…"}</option>` +
+    METODOS_PAGO.map((m) => `<option ${m === actual ? "selected" : ""}>${m}</option>`).join("");
+}
+document.querySelector("#form-venta .select-pago").innerHTML = opcionesPago();
+
+// ¿Se pueden cambiar sus prendas? (entregado o cancelado: ya no)
+const editable = (p) => p.estado !== "Entregado" && p.estado !== "Cancelado";
+
+// Precio que paga la clienta (el de oferta si hay)
+function precioDeVenta(p) {
+  return p.precio_oferta !== "" && p.precio_oferta !== undefined && Number(p.precio_oferta) < Number(p.precio)
+    ? Number(p.precio_oferta) : Number(p.precio);
+}
+
+// ----- 1. La ventanita para elegir una prenda -----
+const ventanita = document.getElementById("elegir-prenda");
+let avisarEleccion = null;          // la función que "responde" la promesa
+let elegido = null;                 // el producto que tocó
+
+function elegirPrenda() {
+  elegido = null;
+  document.getElementById("elegir-buscar").value = "";
+  document.getElementById("elegir-detalle").hidden = true;
+  document.getElementById("elegir-lista").hidden = false;
+  dibujarOpcionesPrenda();
+  ventanita.showModal();
+  setTimeout(() => document.getElementById("elegir-buscar").focus(), 50);
+  return new Promise((responder) => { avisarEleccion = responder; });
+}
+function cerrarVentanita(resultado = null) {
+  if (avisarEleccion) avisarEleccion(resultado);
+  avisarEleccion = null;
+  ventanita.close();
+}
+ventanita.addEventListener("close", () => { if (avisarEleccion) { avisarEleccion(null); avisarEleccion = null; } });
+
+function dibujarOpcionesPrenda() {
+  const buscado = limpiar(document.getElementById("elegir-buscar").value.trim());
+  // Solo lo que hay en la tienda (stock > 0), también de categorías ocultas
+  const lista = productos
+    .filter((p) => stockDe(p) > 0 && limpiar(`${p.nombre} ${p.id} ${p.categoria}`).includes(buscado))
+    .slice(0, 30);
+  document.getElementById("elegir-lista").innerHTML = lista.length
+    ? lista.map((p) => `
+      <button type="button" class="elegir__item" data-elegir-id="${esc(p.id)}">
+        <span class="linea-foto__img" ${p.foto_url ? `style="background-image:url('${fotito(p.foto_url, 112)}')"` : ""}>${p.foto_url ? "" : ico("camara")}</span>
+        <span class="elegir__texto"><b>${esc(p.nombre)}</b><small>${esc(p.id)} · S/ ${precioDeVenta(p).toFixed(2)} · ${stockDe(p)} en stock</small></span>
+      </button>`).join("")
+    : `<p class="contador">No hay prendas con stock que coincidan.</p>`;
+}
+document.getElementById("elegir-buscar").addEventListener("input", () => {
+  document.getElementById("elegir-detalle").hidden = true;
+  document.getElementById("elegir-lista").hidden = false;
+  dibujarOpcionesPrenda();
+});
+
+ventanita.addEventListener("click", (evento) => {
+  if (evento.target === ventanita) return cerrarVentanita();          // tocó fuera de la caja
+  const boton = evento.target.closest("[data-elegir-id], [data-elegir]");
+  if (!boton) return;
+  if (boton.dataset.elegir === "cerrar") return cerrarVentanita();
+  if (boton.dataset.elegir === "volver") {
+    document.getElementById("elegir-detalle").hidden = true;
+    document.getElementById("elegir-lista").hidden = false;
+    return;
+  }
+  if (boton.dataset.elegirId) {                                         // eligió el producto → sus tallas
+    elegido = productos.find((p) => p.id === boton.dataset.elegirId);
+    const tallas = (elegido.variantes || []).filter((v) => Number(v.stock) > 0);
+    const detalle = document.getElementById("elegir-detalle");
+    detalle.innerHTML = `
+      <p class="elegir__nombre"><b>${esc(elegido.nombre)}</b> · S/ ${precioDeVenta(elegido).toFixed(2)}</p>
+      <p class="subtitulo">Talla y color</p>
+      <div class="chips">
+        ${tallas.map((v, i) => `<button type="button" class="chip ${i === 0 ? "chip--activo" : ""}" data-elegir="talla" data-i="${(elegido.variantes || []).indexOf(v)}">
+          ${esc(String(v.talla))}${v.color ? " · " + esc(String(v.color)) : ""} (${v.stock})</button>`).join("")}
+      </div>
+      <label class="campo">Cantidad
+        <input id="elegir-cantidad" type="number" min="1" value="1" inputmode="numeric" max="${tallas[0] ? tallas[0].stock : 1}">
+      </label>
+      <div class="botones">
+        <button type="button" class="btn-principal" data-elegir="agregar">Agregar</button>
+        <button type="button" class="btn-secundario" data-elegir="volver">← Otra prenda</button>
+      </div>`;
+    document.getElementById("elegir-lista").hidden = true;
+    detalle.hidden = false;
+    return;
+  }
+  if (boton.dataset.elegir === "talla") {
+    ventanita.querySelectorAll("[data-elegir='talla']").forEach((b) => b.classList.toggle("chip--activo", b === boton));
+    const v = elegido.variantes[Number(boton.dataset.i)];
+    const cantidad = document.getElementById("elegir-cantidad");
+    cantidad.max = v.stock;
+    if (Number(cantidad.value) > Number(v.stock)) cantidad.value = v.stock;
+    return;
+  }
+  if (boton.dataset.elegir === "agregar") {
+    const activo = ventanita.querySelector("[data-elegir='talla'].chip--activo");
+    if (!activo) return;
+    const v = elegido.variantes[Number(activo.dataset.i)];
+    const cantidad = Math.min(Math.max(1, Math.floor(Number(document.getElementById("elegir-cantidad").value) || 1)), Number(v.stock));
+    cerrarVentanita({
+      producto_id: elegido.id, producto: elegido.nombre, talla: String(v.talla), color: String(v.color || ""),
+      cantidad, precio: precioDeVenta(elegido),
+    });
+  }
+});
+
+// ----- 2. La lista de prendas editable (− / + / ✕) -----
+// lineas = [{producto_id, producto, talla, color, cantidad, precio}]
+function editorPrendasHTML(lineas, botones, apartadoDe = () => 0) {
+  const total = lineas.reduce((s, l) => s + Number(l.precio || 0) * l.cantidad, 0);
+  return `
+    <ul class="boleta">
+      ${lineas.map((l, i) => {
+        const prod = productos.find((x) => x.id === l.producto_id);
+        const foto = prod && prod.foto_url ? fotito(prod.foto_url, 112) : "";
+        return `
+        <li class="linea-foto" data-i="${i}">
+          <span class="linea-foto__img" ${foto ? `style="background-image:url('${foto}')"` : ""}>${foto ? "" : ico("camara")}</span>
+          <span class="linea-editor__texto">${esc(l.producto)}
+            <!-- Cambiar talla/color sin quitar la prenda -->
+            <select class="linea-editor__talla" data-ed-talla aria-label="Talla y color">${opcionesTalla(l, apartadoDe)}</select>
+            <small class="caja__detalle">S/ ${Number(l.precio || 0).toFixed(2)} c/u</small></span>
+          <span class="cantidad-mini">
+            <button type="button" data-ed="menos" aria-label="Uno menos">−</button>
+            <b>${l.cantidad}</b>
+            <button type="button" data-ed="mas" aria-label="Uno más">+</button>
+            <button type="button" data-ed="quitar" class="cantidad-mini__quitar" aria-label="Quitar prenda">✕</button>
+          </span>
+        </li>`;
+      }).join("") || `<li><span class="contador">Todavía no hay prendas. Toca "+ Agregar prenda".</span></li>`}
+      <li class="boleta__total"><span>Total</span><b>S/ ${total.toFixed(2)}</b></li>
+    </ul>
+    <button type="button" class="btn-secundario btn-agregar-prenda" data-ed="agregar">${ico("mas")} Agregar prenda</button>
+    ${botones || ""}`;
+}
+
+// Las tallas/colores de esa prenda que se pueden elegir (con stock, o la que ya tiene)
+function opcionesTalla(l, apartadoDe) {
+  const prod = productos.find((x) => x.id === l.producto_id);
+  const variantes = prod ? prod.variantes || [] : [];
+  return variantes
+    .map((v) => {
+      const talla = String(v.talla), color = String(v.color || "");
+      const hay = Number(v.stock) + apartadoDe({ producto_id: l.producto_id, talla, color });
+      const actual = talla === l.talla && color === l.color;
+      if (hay <= 0 && !actual) return "";
+      return `<option value="${esc(talla)}|${esc(color)}" ${actual ? "selected" : ""}>${esc(talla)}${color ? " · " + esc(color) : ""} (${hay})</option>`;
+    }).join("") || `<option>${esc(l.talla)}</option>`;
+}
+
+// Tope de una línea: el stock de esa talla (+ lo que ya tenía apartado este pedido)
+function topeDe(l, apartado = 0) {
+  const prod = productos.find((x) => x.id === l.producto_id);
+  const v = prod && (prod.variantes || []).find((x) => String(x.talla) === l.talla && String(x.color || "") === l.color);
+  return (v ? Number(v.stock) : 0) + apartado;
+}
+
+// Junta prendas iguales (misma prenda, talla y color) en una sola línea
+function sumarLinea(lineas, nueva) {
+  const igual = lineas.find((l) => l.producto_id === nueva.producto_id && l.talla === nueva.talla && l.color === nueva.color);
+  if (igual) igual.cantidad += nueva.cantidad; else lineas.push(nueva);
+}
+
+// ----- 3a. NUEVA VENTA EN TIENDA -----
+let ventaLineas = [];
+function dibujarVenta() {
+  document.getElementById("venta-lineas").innerHTML = editorPrendasHTML(ventaLineas);
+}
+
+// La ventana de venta: se abre ENCIMA, como el detalle del catálogo
+const dialogoVenta = document.getElementById("dialogo-venta");
+document.getElementById("abrir-venta").addEventListener("click", () => {
+  dibujarVenta();
+  dialogoVenta.showModal();
+});
+function cerrarVenta() {
+  if (ventaLineas.length && !confirm("¿Cerrar esta venta? Se borra lo que elegiste.")) return;
+  limpiarVenta();
+  dialogoVenta.close();
+}
+document.getElementById("venta-cerrar").addEventListener("click", cerrarVenta);
+dialogoVenta.addEventListener("cancel", (evento) => { evento.preventDefault(); cerrarVenta(); });   // tecla Esc
+dialogoVenta.addEventListener("click", (evento) => { if (evento.target === dialogoVenta) cerrarVenta(); });   // tocó fuera
+dibujarVenta();
+
+async function accionEditor(evento, lineas, redibujar, apartadoDe = () => 0) {
+  const boton = evento.target.closest("[data-ed]");
+  if (!boton) return false;
+  const accion = boton.dataset.ed;
+  if (accion === "agregar") {
+    const nueva = await elegirPrenda();
+    if (nueva) sumarLinea(lineas, nueva);
+  } else if (["menos", "mas", "quitar"].includes(accion)) {
+    const i = Number(boton.closest("[data-i]").dataset.i);
+    const l = lineas[i];
+    if (accion === "quitar") lineas.splice(i, 1);
+    if (accion === "menos") { l.cantidad--; if (l.cantidad <= 0) lineas.splice(i, 1); }
+    if (accion === "mas") {
+      if (l.cantidad >= topeDe(l, apartadoDe(l))) return true;            // no hay más en el colgador
+      l.cantidad++;
+    }
+  } else return false;
+  redibujar();
+  return true;
+}
+
+document.getElementById("venta-lineas").addEventListener("click", (evento) => accionEditor(evento, ventaLineas, dibujarVenta));
+
+const formVenta = document.getElementById("form-venta");
+formVenta.addEventListener("change", (evento) => {
+  if (evento.target.name !== "estado") return;
+  const separado = evento.target.value === "Separado";
+  formVenta.querySelector(".separado-campos").hidden = !separado;
+  if (separado) {
+    const total = ventaLineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
+    const enUnaSemana = new Date(); enUnaSemana.setDate(enUnaSemana.getDate() + 7);
+    if (!formVenta.elements.adelanto.value) formVenta.elements.adelanto.value = (total / 2).toFixed(2);
+    if (!formVenta.elements.fecha_limite.value) formVenta.elements.fecha_limite.value = aTextoFecha(enUnaSemana);
+  }
+});
+
+function limpiarVenta() {
+  ventaLineas = [];
+  formVenta.reset();
+  formVenta.querySelector(".separado-campos").hidden = true;
+  dibujarVenta();
+}
+document.getElementById("venta-cancelar").addEventListener("click", cerrarVenta);
+
+formVenta.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const f = formVenta.elements;
+  const mensaje = formVenta.querySelector(".guardado");
+  const boton = formVenta.querySelector("button[type=submit]");
+  const total = ventaLineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
+  const error = (texto) => { mensaje.className = "guardado guardado--error"; mensaje.textContent = texto; };
+  if (!ventaLineas.length) return error("Agrega al menos una prenda.");
+  if (!f.metodo_pago.value) return error("Elige cómo pagó.");
+  if (f.estado.value === "Separado" && Number(f.adelanto.value || 0) > total) return error("El adelanto no puede ser mayor que el total.");
+
+  boton.disabled = true;
+  mensaje.className = "guardado";
+  mensaje.textContent = "Registrando…";
+  const r = await enviar({
+    accion: "crearVenta",
+    items: ventaLineas.map(({ producto_id, talla, color, cantidad }) => ({ producto_id, talla, color, cantidad })),
+    metodo_pago: f.metodo_pago.value, estado: f.estado.value,
+    adelanto: Number(f.adelanto.value || 0), fecha_limite: f.fecha_limite.value,
+    cliente: f.cliente.value.trim(), celular: f.celular.value.trim(), notas: f.notas.value.trim(),
+  });
+  boton.disabled = false;
+  if (!r.ok) return error(r.error || "No se pudo registrar.");
+  limpiarVenta();
+  dialogoVenta.close();
+  await Promise.all([cargarPedidos(), refrescarProductos()]);
+  // El aviso va en la lista de pedidos, que es lo que queda a la vista
+  const aviso = document.getElementById("estado-pedidos");
+  aviso.innerHTML = `<b class="texto-gana">✓ Venta ${esc(r.pedido_id)} registrada (S/ ${total.toFixed(2)}). El stock ya bajó.</b>`;
+});
+
+// ----- 3b. CAMBIAR PRENDAS DE UN PEDIDO -----
+let edicion = null;    // { pedido_id, lineas, apartadas }
+
+function dibujarEdicion(form) {
+  const apartadoDe = (l) => edicion.apartadas[`${l.producto_id}|${l.talla}|${l.color}`] || 0;
+  form.querySelector(".prendas-editor").innerHTML = editorPrendasHTML(edicion.lineas, `
+    <div class="botones">
+      <button type="button" class="btn-principal" data-ed="guardar">Guardar prendas</button>
+      <button type="button" class="btn-secundario" data-ed="cancelar">Cancelar</button>
+    </div>
+    <p class="pedido__ayuda">Si el pedido ya estaba Separado o Pagado, las prendas que quites vuelven al stock y las nuevas salen.</p>`, apartadoDe);
+}
+
+// Cambió la talla/color de una línea: la cantidad no puede pasar del stock de la nueva talla
+function cambiarTalla(evento, lineas, redibujar, apartadoDe = () => 0) {
+  const select = evento.target.closest("[data-ed-talla]");
+  if (!select) return;
+  const i = Number(select.closest("[data-i]").dataset.i);
+  const [talla, color] = select.value.split("|");
+  const l = lineas[i];
+  l.talla = talla;
+  l.color = color || "";
+  l.cantidad = Math.max(1, Math.min(l.cantidad, topeDe(l, apartadoDe(l))));
+  // Si ya había otra línea con esa misma talla, las juntamos
+  const otra = lineas.findIndex((x, j) => j !== i && x.producto_id === l.producto_id && x.talla === l.talla && x.color === l.color);
+  if (otra > -1) { lineas[otra].cantidad += l.cantidad; lineas.splice(i, 1); }
+  redibujar();
+}
+document.getElementById("venta-lineas").addEventListener("change", (evento) => cambiarTalla(evento, ventaLineas, dibujarVenta));
+document.getElementById("lista-pedidos").addEventListener("change", (evento) => {
+  if (!edicion || !evento.target.closest("[data-ed-talla]")) return;
+  const form = evento.target.closest("form");
+  const apartadoDe = (l) => edicion.apartadas[`${l.producto_id}|${l.talla}|${l.color}`] || 0;
+  cambiarTalla(evento, edicion.lineas, () => dibujarEdicion(form), apartadoDe);
+});
+
+document.getElementById("lista-pedidos").addEventListener("click", async (evento) => {
+  const boton = evento.target.closest("[data-ed]");
+  if (!boton) return;
+  const form = boton.closest("form");
+  const p = pedidos.find((x) => x.pedido_id === form.dataset.pedido);
+  const editor = form.querySelector(".prendas-editor");
+  const accion = boton.dataset.ed;
+
+  if (accion === "abrir") {
+    if (edicion && edicion.pedido_id !== p.pedido_id) return alert("Termina primero de cambiar el otro pedido.");
+    // Si el pedido ya sacó stock, sus prendas están "apartadas": cuentan para el tope
+    const apartadas = {};
+    p.lineas.forEach((l) => {
+      if (l.stock_descontado === true || l.stock_descontado === "TRUE") {
+        const k = `${l.producto_id}|${l.talla}|${l.color}`;
+        apartadas[k] = (apartadas[k] || 0) + l.cantidad;
+      }
+    });
+    edicion = {
+      pedido_id: p.pedido_id, apartadas,
+      lineas: p.lineas.map((l) => ({ producto_id: l.producto_id, producto: l.producto, talla: String(l.talla),
+        color: String(l.color || ""), cantidad: l.cantidad, precio: Number(l.precio || 0) })),
+    };
+    editor.hidden = false;
+    form.querySelector(":scope > .boleta").hidden = true;
+    boton.hidden = true;
+    dibujarEdicion(form);
+    return;
+  }
+  if (!edicion || edicion.pedido_id !== p.pedido_id) return;
+
+  const cerrarEdicion = () => {
+    edicion = null;
+    editor.hidden = true;
+    editor.innerHTML = "";
+    form.querySelector(":scope > .boleta").hidden = false;
+    form.querySelector(".btn-cambiar-prendas").hidden = false;
+  };
+  if (accion === "cancelar") return cerrarEdicion();
+  if (accion === "guardar") {
+    const mensaje = form.querySelector(".guardado");
+    if (!edicion.lineas.length) {
+      mensaje.className = "guardado guardado--error";
+      mensaje.textContent = "El pedido debe tener al menos una prenda. Si ya no quiere nada, márcalo como Cancelado.";
+      return;
+    }
+    boton.disabled = true;
+    mensaje.className = "guardado";
+    mensaje.textContent = "Guardando prendas…";
+    const r = await enviar({
+      accion: "editarLineas", pedido_id: p.pedido_id,
+      items: edicion.lineas.map(({ producto_id, talla, color, cantidad }) => ({ producto_id, talla, color, cantidad })),
+    });
+    boton.disabled = false;
+    if (!r.ok) {
+      mensaje.className = "guardado guardado--error";
+      mensaje.textContent = r.error || "No se pudo guardar.";
+      return;
+    }
+    const id = p.pedido_id;
+    edicion = null;
+    await Promise.all([cargarPedidos(), refrescarProductos()]);
+    const nuevo = document.querySelector(`form[data-pedido="${id}"]`);
+    if (nuevo) {
+      nuevo.closest(".pedido").open = true;
+      nuevo.querySelector(".guardado").className = "guardado guardado--ok";
+      nuevo.querySelector(".guardado").textContent = "✓ Prendas cambiadas. El stock ya se acomodó.";
+    }
+    return;
+  }
+  // − / + / ✕ / agregar
+  const apartadoDe = (l) => edicion.apartadas[`${l.producto_id}|${l.talla}|${l.color}`] || 0;
+  await accionEditor(evento, edicion.lineas, () => dibujarEdicion(form), apartadoDe);
+});

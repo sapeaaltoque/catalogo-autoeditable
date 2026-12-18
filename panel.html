@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=19"></script>
+    <script src="js/config.js?v=21"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=19: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=21: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=19">
-    <link rel="stylesheet" href="css/panel.css?v=19">
+    <link rel="stylesheet" href="css/estilos.css?v=21">
+    <link rel="stylesheet" href="css/panel.css?v=21">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -146,6 +146,11 @@
 
         <!-- PEDIDOS (mini-CRM): cada vez que una clienta toca "Pedir por WhatsApp" se anota aquí -->
         <div id="vista-pedidos" hidden>
+            <!-- VENTA EN TIENDA: la clienta está en la tienda física. El botón abre una
+                 ventana ENCIMA (como el detalle del catálogo): abajo en celular, al centro en PC -->
+            <button id="abrir-venta" class="item item--agregar item--boton" type="button">
+                <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Nueva venta en tienda</span>
+            </button>
             <div id="resumen-pedidos" class="tablero"></div>
             <div id="estados" class="chips"></div>
             <input id="buscador-pedidos" class="buscador" type="search" placeholder="Buscar por código, producto o clienta...">
@@ -161,7 +166,63 @@
         </div>
     </section>
 
-    <script src="js/iconos.js?v=19"></script>
-    <script src="js/panel.js?v=19"></script>
+    <!-- Ventana de NUEVA VENTA EN TIENDA -->
+    <dialog id="dialogo-venta" class="detalle venta-dialogo">
+        <div class="venta-dialogo__caja">
+            <div class="elegir__cabeza">
+                <h3>Nueva venta en tienda</h3>
+                <button type="button" class="elegir__cerrar" id="venta-cerrar" aria-label="Cerrar">✕</button>
+            </div>
+            <form id="form-venta" class="editar">
+                    <div id="venta-lineas" class="prendas-editor"></div>
+                    <div class="campos">
+                        <label class="campo">Cómo pagó
+                            <select name="metodo_pago" class="select-pago" required></select>
+                        </label>
+                        <label class="campo">Estado
+                            <select name="estado"><option>Pagado</option><option>Separado</option></select>
+                        </label>
+                        <div class="campos campo--ancho separado-campos" hidden>
+                            <label class="campo">Adelanto (S/)
+                                <input name="adelanto" type="number" min="0" step="0.01" inputmode="decimal">
+                            </label>
+                            <label class="campo">Paga hasta
+                                <input name="fecha_limite" type="date">
+                            </label>
+                        </div>
+                        <label class="campo">Celular (opcional)
+                            <input name="celular" type="tel" inputmode="tel" placeholder="9 dígitos">
+                        </label>
+                        <label class="campo">Clienta (opcional)
+                            <input name="cliente" type="text" placeholder="Nombre">
+                        </label>
+                        <label class="campo campo--ancho">Notas
+                            <input name="notas" type="text" placeholder="Ej: pagó mitad Yape, mitad efectivo">
+                        </label>
+                    </div>
+                    <div class="botones">
+                        <button class="btn-principal" type="submit">Registrar venta</button>
+                        <button id="venta-cancelar" class="btn-secundario" type="button">Cancelar</button>
+                    </div>
+                    <p class="guardado"></p>
+                </form>
+        </div>
+    </dialog>
+
+    <!-- Ventanita para BUSCAR Y ELEGIR una prenda (la usan "Nueva venta" y "Cambiar prendas") -->
+    <dialog id="elegir-prenda" class="elegir">
+        <div class="elegir__caja">
+            <div class="elegir__cabeza">
+                <h3>Elegir prenda</h3>
+                <button type="button" class="elegir__cerrar" data-elegir="cerrar" aria-label="Cerrar">✕</button>
+            </div>
+            <input id="elegir-buscar" class="buscador" type="search" placeholder="Buscar por nombre o código…" autocomplete="off">
+            <div id="elegir-lista" class="elegir__lista"></div>
+            <div id="elegir-detalle" class="elegir__detalle" hidden></div>
+        </div>
+    </dialog>
+
+    <script src="js/iconos.js?v=21"></script>
+    <script src="js/panel.js?v=21"></script>
 </body>
 </html>

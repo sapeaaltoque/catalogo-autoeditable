@@ -623,3 +623,77 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
   transition: transform .2s;
 }
 @media (hover: hover) { .linea-foto__img:hover { transform: scale(1.08); } }
+
+/* ===== VENTA EN TIENDA y CAMBIAR PRENDAS ===== */
+.prendas-editor { margin-bottom: 12px; }
+.prendas-editor .boleta li { align-items: center; }
+.prendas-editor .boleta li > span:nth-child(2) { flex: 1; }
+.cantidad-mini { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cantidad-mini b { min-width: 18px; text-align: center; }
+.cantidad-mini button {
+  width: 28px; height: 28px;
+  font: inherit; font-size: 15px; line-height: 1;
+  border: 1px solid var(--color-borde); border-radius: 50%;
+  background: var(--color-blanco); color: var(--color-texto); cursor: pointer;
+}
+.cantidad-mini .cantidad-mini__quitar { color: var(--color-gris); margin-left: 4px; }
+@media (hover: hover) {
+  .cantidad-mini button:hover { border-color: var(--color-primario); color: var(--color-primario); }
+}
+.btn-agregar-prenda { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 4px; }
+.btn-cambiar-prendas { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0; }
+.btn-cambiar-prendas[hidden] { display: none; }
+
+/* La ventanita para elegir prenda */
+.elegir {
+  width: min(520px, 94vw); max-height: 86vh;
+  padding: 0; border: none; border-radius: var(--radio-tarjeta);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .25);
+}
+.elegir::backdrop { background: rgba(40, 30, 35, .45); }
+.elegir__caja { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.elegir__cabeza { display: flex; align-items: center; justify-content: space-between; }
+.elegir__cabeza h3 { margin: 0; font-size: 17px; }
+.elegir__cerrar { width: 32px; height: 32px; border: none; border-radius: 50%; background: var(--color-fondo); font-size: 15px; cursor: pointer; }
+.elegir__lista { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; }
+.elegir__lista[hidden], .elegir__detalle[hidden] { display: none; }
+.elegir__item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px; text-align: left; font: inherit;
+  border: 1px solid var(--color-borde); border-radius: var(--radio-foto);
+  background: var(--color-blanco); cursor: pointer;
+  transition: border-color .2s, transform .2s;
+}
+.elegir__texto { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.elegir__texto small { color: var(--color-gris); font-size: 12px; }
+@media (hover: hover) { .elegir__item:hover { border-color: var(--color-primario); transform: translateX(2px); } }
+.elegir__detalle { display: flex; flex-direction: column; gap: 10px; }
+.elegir__nombre { margin: 0; }
+
+/* ===== Ajustes del editor de prendas ===== */
+/* La fotito no se estira: siempre 48 × 48 */
+.boleta .linea-foto > .linea-foto__img { flex: 0 0 48px; }
+.linea-editor__texto { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0; }
+.linea-editor__texto .caja__detalle, .prendas-editor .caja__detalle { display: block; font-size: 12px; color: var(--color-gris); }
+.linea-editor__talla {
+  align-self: flex-start; max-width: 100%;
+  font: inherit; font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-borde); border-radius: var(--radio-foto);
+  background: var(--color-blanco); color: var(--color-texto);
+}
+
+/* Botón "Nueva venta en tienda" (se ve igual que "Agregar producto nuevo") */
+.item--boton {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 12px 16px; font: inherit; text-align: left;
+  border: none; cursor: pointer;
+  transition: transform .2s, box-shadow .2s;
+}
+@media (hover: hover) { .item--boton:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0, 0, 0, .08); } }
+
+/* La ventana de venta: hoja que sube en celular, centrada en PC */
+.venta-dialogo { max-width: 560px; overflow-y: auto; }
+.venta-dialogo__caja { padding: 16px 16px 24px; }
+.venta-dialogo .elegir__cabeza { margin-bottom: 10px; }
+@media (min-width: 960px) { .venta-dialogo { max-width: 600px; } }
