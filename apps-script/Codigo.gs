@@ -115,7 +115,7 @@ function doPost(e) {
         return responder({ ok: true, pedidos: filas });
       }
       case "crearVenta":
-        return responder({ ok: true, pedido_id: crearVenta(sobre) });
+        return responder({ ok: true, pedido_id: crearVenta(sobre, rol) });
       case "editarLineas":
         editarLineas(sobre);
         return responder({ ok: true });
@@ -363,7 +363,10 @@ function firmarSubida(nombreFoto, carpeta) {
 // y todas comparten el mismo pedido_id (como los renglones de una boleta).
 const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla", "color",
   "cantidad", "precio", "costo", "estado", "fecha_pago", "cliente", "celular", "notas", "stock_descontado",
-  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen"];
+  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento"];
+
+// Descuento máximo (%) en una venta en tienda: la vendedora hasta 20, la dueña lo que quiera
+const DESCUENTO_MAX = { ayudante: 20, admin: 100 };
 
 // Cómo pagó (para cuadrar la caja por medio de pago)
 const METODOS_PAGO = ["Efectivo", "Yape", "Plin", "Tarjeta", "Transferencia", "Pago link"];
@@ -487,6 +490,11 @@ function precioDe(producto) {
     ? producto.precio_oferta : producto.precio;
 }
 
+// 89 con 10% → 80.10 (redondeado a céntimos)
+function conDescuento(precio, porcentaje) {
+  return Math.round(Number(precio) * (100 - (Number(porcentaje) || 0))) / 100;
+}
+
 // Revisa la lista de prendas que manda el panel y la "limpia"
 function limpiarItems(items, productos) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 30) throw new Error("Agrega al menos una prenda");
@@ -533,9 +541,45 @@ function codigoNuevo(hoja, letra) {
 // Con clave (dueña o vendedora): venta en la tienda física.
 // Se anota como pedido (origen "Tienda") y pasa de frente a Pagado o Separado,
 // así el stock baja al instante y entra en la Caja de hoy.
-function crearVenta(sobre) {
+// Descuento en SOLES: se reparte entre las prendas según lo que cuesta cada una
+// (la más cara lleva más rebaja). Devuelve el precio final por unidad de cada línea.
+// Las líneas de 1 unidad van al final para que se queden con los céntimos sueltos.
+function repartirDescuento(lineas, centavos) {
+  const cent = lineas.map((l) => Math.round(Number(l.precio) * 100));
+  const sub = lineas.reduce((s, l, i) => s + cent[i] * l.cantidad, 0);
+  const total = Math.min(Math.max(Math.round(centavos) || 0, 0), sub);
+  const parte = lineas.map((l, i) => (sub ? Math.floor(total * cent[i] * l.cantidad / sub) : 0));
+  let sobra = total - parte.reduce((a, b) => a + b, 0);
+  const orden = lineas.map((l, i) => i).sort((a, b) => (lineas[b].cantidad > 1) - (lineas[a].cantidad > 1));
+  const unidad = cent.slice();
+  orden.forEach((i) => {
+    const q = lineas[i].cantidad;
+    const quiere = parte[i] + sobra;
+    const rebaja = Math.min(Math.floor(quiere / q), cent[i]);
+    unidad[i] = cent[i] - rebaja;
+    sobra = quiere - rebaja * q;
+  });
+  return unidad.map((c) => c / 100);
+}
+
+function crearVenta(sobre, rol) {
   const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
   const items = limpiarItems(sobre.items, productos);
+  // Descuento en %: lo revisa el SERVIDOR (aunque alguien cambie el panel, no pasa del tope)
+  const descuento = Number(sobre.descuento) || 0;
+  const tope = DESCUENTO_MAX[rol] || 0;
+  if (descuento < 0 || descuento > tope) throw new Error("El descuento máximo es " + tope + "%");
+  // ...o en SOLES (ej. prenda de S/ 59 a S/ 50 = S/ 9). El tope es el mismo % pero en plata.
+  const soles = Number(sobre.descuento_soles) || 0;
+  const lista = items.map((i) => ({ precio: precioDe(i.producto), cantidad: i.cantidad }));
+  let precios = lista.map((l) => conDescuento(l.precio, descuento));
+  if (soles) {
+    if (descuento) throw new Error("Usa descuento en % o en soles, no los dos");
+    const subCent = lista.reduce((s, l) => s + Math.round(l.precio * 100) * l.cantidad, 0);
+    const topeSoles = Math.floor(subCent * tope / 100) / 100;
+    if (soles < 0 || soles > topeSoles + 0.001) throw new Error("El descuento máximo es S/ " + topeSoles.toFixed(2) + " (" + tope + "%)");
+    precios = repartirDescuento(lista, soles * 100);
+  }
   const estado = sobre.estado === "Separado" ? "Separado" : "Pagado";
   if (METODOS_PAGO.indexOf(sobre.metodo_pago) === -1) throw new Error("Elige cómo pagó");
   revisarStock(items);
@@ -543,11 +587,12 @@ function crearVenta(sobre) {
   const hoja = hojaPedidos();
   const id = codigoNuevo(hoja, "T");
   const fecha = new Date();
-  items.forEach((i) => {
+  items.forEach((i, n) => {
     agregarFila(hoja, {
       pedido_id: id, fecha: fecha, producto_id: i.producto.id, producto: i.producto.nombre,
       talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: i.cantidad,
-      precio: precioDe(i.producto), costo: i.producto.costo === undefined ? "" : i.producto.costo,
+      precio: precios[n], descuento: soles ? "S/ " + soles.toFixed(2) : (descuento || ""),
+      costo: i.producto.costo === undefined ? "" : i.producto.costo,
       estado: "Nuevo", stock_descontado: false, origen: "Tienda",
     });
   });
@@ -602,7 +647,7 @@ function editarLineas(sobre) {
   filas.slice().sort((a, b) => b - a).forEach((f) => hoja.deleteRow(f));
   // 4. Escribimos las nuevas con los mismos datos del pedido (clienta, estado, fechas...)
   const COMPARTIDOS = ["pedido_id", "fecha", "estado", "fecha_pago", "cliente", "celular", "notas",
-    "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen"];
+    "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento"];
   items.forEach((i) => {
     // Si la prenda ya estaba en el pedido, conserva su precio y costo de ese momento
     const igual = viejas.find((v) => String(v.datos.producto_id) === String(i.producto.id) &&
@@ -612,7 +657,9 @@ function editarLineas(sobre) {
     Object.assign(fila, {
       producto_id: i.producto.id, producto: i.producto.nombre,
       talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: i.cantidad,
-      precio: igual ? igual.datos.precio : precioDe(i.producto),
+      // Una prenda nueva lleva el mismo descuento en % que tenía el pedido
+      // (si fue en soles, "S/ 9.00" no es número: la nueva va a precio normal)
+      precio: igual ? igual.datos.precio : conDescuento(precioDe(i.producto), base.descuento),
       costo: igual ? igual.datos.costo : (i.producto.costo === undefined ? "" : i.producto.costo),
       stock_descontado: false,
     });

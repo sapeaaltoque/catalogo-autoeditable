@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=21"></script>
+    <script src="js/config.js?v=24"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=21: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=24: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=21">
-    <link rel="stylesheet" href="css/panel.css?v=21">
+    <link rel="stylesheet" href="css/estilos.css?v=24">
+    <link rel="stylesheet" href="css/panel.css?v=24">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -176,6 +176,17 @@
             <form id="form-venta" class="editar">
                     <div id="venta-lineas" class="prendas-editor"></div>
                     <div class="campos">
+                        <div class="campo">
+                            <span>Descuento <small id="venta-tope" class="caja__detalle"></small></span>
+                            <div class="descuento-fila">
+                                <select name="tipo_descuento" aria-label="Tipo de descuento">
+                                    <option value="soles">S/</option>
+                                    <option value="porcentaje">%</option>
+                                </select>
+                                <input name="descuento" type="number" min="0" step="0.1" inputmode="decimal" value="0" aria-label="Cuánto de descuento">
+                            </div>
+                        </div>
+                        <ul id="venta-cobro" class="boleta campo venta-cobro"></ul>
                         <label class="campo">Cómo pagó
                             <select name="metodo_pago" class="select-pago" required></select>
                         </label>
@@ -222,7 +233,7 @@
         </div>
     </dialog>
 
-    <script src="js/iconos.js?v=21"></script>
-    <script src="js/panel.js?v=21"></script>
+    <script src="js/iconos.js?v=24"></script>
+    <script src="js/panel.js?v=24"></script>
 </body>
 </html>

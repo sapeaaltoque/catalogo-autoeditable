@@ -697,3 +697,10 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .venta-dialogo__caja { padding: 16px 16px 24px; }
 .venta-dialogo .elegir__cabeza { margin-bottom: 10px; }
 @media (min-width: 960px) { .venta-dialogo { max-width: 600px; } }
+
+/* Descuento y total a cobrar en la venta */
+.venta-cobro { margin: 0; align-self: end; }
+.venta-cobro:empty { display: none; }
+.descuento-fila { display: flex; gap: 8px; }
+.descuento-fila select { flex: 0 0 72px; }
+.descuento-fila input { flex: 1; min-width: 0; }

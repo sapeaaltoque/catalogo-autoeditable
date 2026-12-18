@@ -5,7 +5,7 @@
 // Regla: "primero internet, si falla, la copia" (network-first).
 // Así la dueña SIEMPRE ve la versión más nueva cuando tiene señal.
 
-const CAJON = "panel-v18";   // si cambias esto, se borra la copia vieja
+const CAJON = "panel-v21";   // si cambias esto, se borra la copia vieja
 
 const ARCHIVOS = [
   "panel.html",

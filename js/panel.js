@@ -1826,8 +1826,68 @@ function sumarLinea(lineas, nueva) {
 
 // ----- 3a. NUEVA VENTA EN TIENDA -----
 let ventaLineas = [];
+const formVenta = document.getElementById("form-venta");
 function dibujarVenta() {
   document.getElementById("venta-lineas").innerHTML = editorPrendasHTML(ventaLineas);
+  dibujarCobro();
+}
+
+// ----- Descuento: la vendedora hasta 20%, la dueña lo que quiera -----
+const topeDescuento = () => (esAdmin() ? 100 : 20);
+const enSoles = () => formVenta.elements.tipo_descuento.value === "soles";
+
+// Descuento en SOLES: se reparte entre las prendas según su precio (igual que el Apps Script).
+// Devuelve el precio final por unidad de cada línea.
+function repartirDescuento(lineas, centavos) {
+  const cent = lineas.map((l) => Math.round(Number(l.precio) * 100));
+  const sub = lineas.reduce((s, l, i) => s + cent[i] * l.cantidad, 0);
+  const total = Math.min(Math.max(Math.round(centavos) || 0, 0), sub);
+  const parte = lineas.map((l, i) => (sub ? Math.floor(total * cent[i] * l.cantidad / sub) : 0));
+  let sobra = total - parte.reduce((a, b) => a + b, 0);
+  const orden = lineas.map((l, i) => i).sort((a, b) => (lineas[b].cantidad > 1) - (lineas[a].cantidad > 1));
+  const unidad = cent.slice();
+  orden.forEach((i) => {
+    const q = lineas[i].cantidad;
+    const quiere = parte[i] + sobra;
+    const rebaja = Math.min(Math.floor(quiere / q), cent[i]);
+    unidad[i] = cent[i] - rebaja;
+    sobra = quiere - rebaja * q;
+  });
+  return unidad.map((c) => c / 100);
+}
+
+function totalesVenta() {
+  const subCent = ventaLineas.reduce((s, l) => s + Math.round(l.precio * 100) * l.cantidad, 0);
+  const subtotal = subCent / 100;
+  const topeSoles = Math.floor(subCent * topeDescuento() / 100) / 100;
+  const valor = Math.max(Number(formVenta.elements.descuento.value) || 0, 0);
+  let porcentaje = 0, soles = 0, precios;
+  if (enSoles()) {
+    soles = Math.min(valor, topeSoles);
+    precios = repartirDescuento(ventaLineas, soles * 100);
+  } else {
+    porcentaje = Math.min(valor, topeDescuento());
+    // el % se aplica a cada prenda y se redondea a céntimos
+    precios = ventaLineas.map((l) => Math.round(l.precio * (100 - porcentaje)) / 100);
+  }
+  const total = ventaLineas.reduce((s, l, i) => s + precios[i] * l.cantidad, 0);
+  return { subtotal, porcentaje, soles, total, ahorro: subtotal - total, topeSoles };
+}
+function dibujarCobro() {
+  const t = totalesVenta();
+  const campo = formVenta.elements.descuento;
+  if (enSoles()) {
+    document.getElementById("venta-tope").textContent = ventaLineas.length ? `· máximo S/ ${t.topeSoles.toFixed(2)} (${topeDescuento()}%)` : `· máximo ${topeDescuento()}%`;
+    campo.max = t.topeSoles; campo.step = "0.1";
+  } else {
+    document.getElementById("venta-tope").textContent = `· máximo ${topeDescuento()}%`;
+    campo.max = topeDescuento(); campo.step = "1";
+  }
+  const nombre = t.soles > 0 ? `Descuento (${(t.ahorro / t.subtotal * 100).toFixed(1)}%)` : `Descuento ${t.porcentaje}%`;
+  document.getElementById("venta-cobro").innerHTML = t.ahorro > 0.001 ? `
+    <li><span>Precio normal</span><b>S/ ${t.subtotal.toFixed(2)}</b></li>
+    <li><span>${nombre}</span><b>− S/ ${t.ahorro.toFixed(2)}</b></li>
+    <li class="boleta__total"><span>Total a cobrar</span><b>S/ ${t.total.toFixed(2)}</b></li>` : "";
 }
 
 // La ventana de venta: se abre ENCIMA, como el detalle del catálogo
@@ -1869,13 +1929,20 @@ async function accionEditor(evento, lineas, redibujar, apartadoDe = () => 0) {
 
 document.getElementById("venta-lineas").addEventListener("click", (evento) => accionEditor(evento, ventaLineas, dibujarVenta));
 
-const formVenta = document.getElementById("form-venta");
+formVenta.addEventListener("input", (evento) => {
+  if (evento.target.name === "tipo_descuento") { formVenta.elements.descuento.value = 0; return dibujarCobro(); }
+  if (evento.target.name !== "descuento") return;
+  // Si escribe más del tope, lo bajamos al tope (y se ve por qué)
+  const tope = enSoles() ? totalesVenta().topeSoles : topeDescuento();
+  if (Number(evento.target.value) > tope) evento.target.value = tope;
+  dibujarCobro();
+});
 formVenta.addEventListener("change", (evento) => {
   if (evento.target.name !== "estado") return;
   const separado = evento.target.value === "Separado";
   formVenta.querySelector(".separado-campos").hidden = !separado;
   if (separado) {
-    const total = ventaLineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
+    const total = totalesVenta().total;
     const enUnaSemana = new Date(); enUnaSemana.setDate(enUnaSemana.getDate() + 7);
     if (!formVenta.elements.adelanto.value) formVenta.elements.adelanto.value = (total / 2).toFixed(2);
     if (!formVenta.elements.fecha_limite.value) formVenta.elements.fecha_limite.value = aTextoFecha(enUnaSemana);
@@ -1895,7 +1962,7 @@ formVenta.addEventListener("submit", async (evento) => {
   const f = formVenta.elements;
   const mensaje = formVenta.querySelector(".guardado");
   const boton = formVenta.querySelector("button[type=submit]");
-  const total = ventaLineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
+  const { total, porcentaje, soles } = totalesVenta();
   const error = (texto) => { mensaje.className = "guardado guardado--error"; mensaje.textContent = texto; };
   if (!ventaLineas.length) return error("Agrega al menos una prenda.");
   if (!f.metodo_pago.value) return error("Elige cómo pagó.");
@@ -1907,7 +1974,7 @@ formVenta.addEventListener("submit", async (evento) => {
   const r = await enviar({
     accion: "crearVenta",
     items: ventaLineas.map(({ producto_id, talla, color, cantidad }) => ({ producto_id, talla, color, cantidad })),
-    metodo_pago: f.metodo_pago.value, estado: f.estado.value,
+    metodo_pago: f.metodo_pago.value, estado: f.estado.value, descuento: porcentaje, descuento_soles: soles,
     adelanto: Number(f.adelanto.value || 0), fecha_limite: f.fecha_limite.value,
     cliente: f.cliente.value.trim(), celular: f.celular.value.trim(), notas: f.notas.value.trim(),
   });
