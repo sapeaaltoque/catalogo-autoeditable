@@ -57,29 +57,67 @@ let cuantos = DE_A;
 
 // Traemos dos cosas a la vez: los productos y los grupos de categorías.
 // Si la pestaña "Categorias" no existe o falla, seguimos con los de config.js
+//
+// COPIA GUARDADA (para que se sienta instantáneo):
+// Manzanita: el menú pegado en la puerta. Apps Script tarda ~2 s en responder,
+// así que primero mostramos la lista que guardamos la última vez (al toque)
+// y por detrás pedimos la nueva. Si cambió algo, la volvemos a dibujar.
+const BOLSILLO_COPIA = `sapeaaltoque-copia-${CONFIG.id}`;
+let copiaDibujada = "";            // el texto de lo que está en pantalla (para comparar)
+let linkCompartidoAbierto = false;
+
+function pintarCatalogo(productos, filasCategorias) {
+  const filas = Array.isArray(filasCategorias) ? filasCategorias : [];
+  const deLaHoja = gruposDesdeHoja(filas.filter(estaActiva));
+  GRUPOS = deLaHoja.length ? deLaHoja : (CONFIG.grupos || []).filter((g) => g.nombre);
+  // Categorías apagadas desde el panel (ej: Ropa "en pausa" mientras se carga)
+  const apagadas = new Set(filas.filter((f) => !estaActiva(f)).map((f) => String(f.categoria).trim()));
+  // 1. Colador fijo: solo los visibles (esto no cambia con los filtros)
+  //    y que su categoría no esté apagada
+  todosLosProductos = productos.filter((p) => p.visible === true && !apagadas.has(String(p.categoria).trim()));
+  // Si la clienta ya eligió un pasillo que ahora no existe, volvemos a "Todo"
+  if (grupoElegido !== "Todo" && !GRUPOS.some((g) => g.nombre === grupoElegido)) { grupoElegido = "Todo"; categoriaElegida = "Todo"; }
+  dibujarChips();
+  actualizarVitrina();
+
+  // Link compartido (ej: ...?p=ZA01): abrimos ese producto directo (una sola vez)
+  const idCompartido = new URLSearchParams(location.search).get("p");
+  if (!linkCompartidoAbierto && idCompartido && todosLosProductos.some((p) => p.id === idCompartido)) {
+    linkCompartidoAbierto = true;
+    abrirDetalle(idCompartido);
+  }
+}
+
+// 1) Lo guardado: al toque. queueMicrotask = "apenas termine de leer este archivo"
+//    (las variables de más abajo, como GRUPOS, todavía no existen en esta línea)
+queueMicrotask(() => {
+  try {
+    const copia = localStorage.getItem(BOLSILLO_COPIA);
+    if (copia && !copiaDibujada) {
+      const { productos, categorias } = JSON.parse(copia);
+      pintarCatalogo(productos, categorias);
+      copiaDibujada = copia;
+    }
+  } catch (error) { console.warn("Copia guardada dañada, la borramos:", error); localStorage.removeItem(BOLSILLO_COPIA); }
+});
+
+// 2) Lo nuevo: por detrás
 Promise.all([
   fetch(URL_API).then((respuesta) => respuesta.json()),
   fetch(URL_API + "?hoja=categorias").then((r) => r.json()).catch(() => []),
 ])
-  .then(([productos, filasCategorias]) => {
-    const filas = Array.isArray(filasCategorias) ? filasCategorias : [];
-    const deLaHoja = gruposDesdeHoja(filas.filter(estaActiva));
-    if (deLaHoja.length) GRUPOS = deLaHoja;
-    // Categorías apagadas desde el panel (ej: Ropa "en pausa" mientras se carga)
-    const apagadas = new Set(filas.filter((f) => !estaActiva(f)).map((f) => String(f.categoria).trim()));
-    console.log("Productos recibidos:", productos);
-    // 1. Colador fijo: solo los visibles (esto no cambia con los filtros)
-    //    y que su categoría no esté apagada
-    todosLosProductos = productos.filter((p) => p.visible === true && !apagadas.has(String(p.categoria).trim()));
-    dibujarChips();
-    actualizarVitrina();
-    revisarCarrito();     // por si algo del carrito se agotó o cambió desde la última visita
-
-    // Link compartido (ej: ...?p=ZA01): abrimos ese producto directo
-    const idCompartido = new URLSearchParams(location.search).get("p");
-    if (idCompartido && todosLosProductos.some((p) => p.id === idCompartido)) {
-      abrirDetalle(idCompartido);
+  .then(([productos, categorias]) => {
+    if (!Array.isArray(productos)) throw new Error("Respuesta rara de la hoja");
+    const nueva = JSON.stringify({ productos, categorias });
+    try { localStorage.setItem(BOLSILLO_COPIA, nueva); } catch (error) { /* celular sin espacio: no pasa nada */ }
+    // Si la ventanita de un producto está abierta, no la movemos: se ve con lo nuevo al cerrarla
+    if (nueva !== copiaDibujada) {
+      const scroll = window.scrollY;
+      pintarCatalogo(productos, categorias);
+      window.scrollTo(0, scroll);           // que la clienta no "salte" arriba
+      copiaDibujada = nueva;
     }
+    revisarCarrito();     // por si algo del carrito se agotó o cambió (siempre con lo NUEVO)
   })
   .catch((error) => {
     console.error("No se pudieron cargar los productos:", error);

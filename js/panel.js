@@ -12,6 +12,7 @@ const BOLSILLO = `sapeaaltoque-clave-${CONFIG.id}`;   // una por tienda
 // Quién entró: "admin" (la dueña, ve todo) o "ayudante" (solo el día a día).
 // Lo decide el Apps Script según la clave; el panel solo esconde lo que no le toca.
 const BOLSILLO_ROL = `${BOLSILLO}-rol`;
+const BOLSILLO_COPIA = `sapeaaltoque-copia-${CONFIG.id}`;   // la misma copia que guarda el catálogo
 let ROL = "admin";
 const esAdmin = () => ROL === "admin";
 
@@ -80,25 +81,66 @@ async function enviar(datos, clave = localStorage.getItem(BOLSILLO)) {
 async function abrirPanel(rol) {
   // ¿Quién es? Si no lo sabemos, le preguntamos al Apps Script con la clave guardada
   if (!rol) {
-    const yo = await enviar({ accion: "probarClave" });
-    if (!yo.ok && yo.error === "Clave incorrecta") {     // le cambiaron la clave: a la puerta
-      localStorage.removeItem(BOLSILLO);
-      localStorage.removeItem(BOLSILLO_ROL);
-      location.reload();
-      return;
+    const pregunta = enviar({ accion: "probarClave" }).then((yo) => {
+      if (!yo.ok && yo.error === "Clave incorrecta") {     // le cambiaron la clave: a la puerta
+        localStorage.removeItem(BOLSILLO);
+        localStorage.removeItem(BOLSILLO_ROL);
+        location.reload();
+        return null;
+      }
+      // Sin internet: usamos el último rol conocido (y si no hay, el más limitado)
+      return yo.ok ? (yo.rol || "admin") : (localStorage.getItem(BOLSILLO_ROL) || "ayudante");
+    });
+    const recordado = localStorage.getItem(BOLSILLO_ROL);
+    if (recordado) {
+      // Ya sabemos quién es: entramos al toque y la pregunta sigue por detrás.
+      // (Igual el Apps Script revisa la clave en CADA acción: esto es solo lo que se ve.)
+      rol = recordado;
+      pregunta.then((real) => { if (real && real !== ROL) { aplicarRol(real); dibujarLista(); } });
+    } else {
+      rol = await pregunta;
+      if (!rol) return;
     }
-    // Sin internet: usamos el último rol conocido (y si no hay, el más limitado)
-    rol = yo.ok ? (yo.rol || "admin") : (localStorage.getItem(BOLSILLO_ROL) || "ayudante");
   }
   aplicarRol(rol);
   document.getElementById("panel").hidden = false;
   document.getElementById("salir").hidden = false;     // ya entró: aparece "Cerrar sesión"
-  const r = await fetch(URL_API);
-  productos = await r.json();
+  // COPIA GUARDADA: mostramos al toque la última lista (la misma que guarda el
+  // catálogo), pero "con vidrio": no se puede tocar hasta que llegue la nueva,
+  // para no editar con un stock viejo.
+  const lista = document.getElementById("lista");
+  try {
+    const copia = JSON.parse(localStorage.getItem(BOLSILLO_COPIA) || "null");
+    if (copia && Array.isArray(copia.productos)) {
+      productos = copia.productos;
+      leerCategorias(copia.categorias);
+      lista.classList.add("lista--esperando");
+      dibujarLista();
+      document.getElementById("estado").textContent = "Actualizando…";
+    }
+  } catch (error) { localStorage.removeItem(BOLSILLO_COPIA); }
+
+  // Las 3 cosas A LA VEZ (antes iban una tras otra: ~6 s; ahora ~2 s).
   // El costo NO viene en la lista pública: lo pedimos aparte, con la clave
-  const c = await enviar({ accion: "listarCostos" });
+  let nuevos, c, filasCategorias;
+  try {
+    [nuevos, c, filasCategorias] = await Promise.all([
+      fetch(URL_API).then((r) => r.json()),
+      enviar({ accion: "listarCostos" }),
+      fetch(URL_API + "?hoja=categorias").then((r) => r.json()).catch(() => []),
+    ]);
+    if (!Array.isArray(nuevos)) throw new Error("Respuesta rara de la hoja");
+  } catch (error) {
+    console.error(error);
+    document.getElementById("estado").textContent = "Sin conexión con la hoja. Revisa el internet y vuelve a abrir el panel.";
+    return;                                   // la lista vieja se queda "con vidrio": solo para mirar
+  }
+  // Guardamos la copia ANTES de ponerle el costo (el costo nunca se guarda en el equipo)
+  try { localStorage.setItem(BOLSILLO_COPIA, JSON.stringify({ productos: nuevos, categorias: filasCategorias })); } catch (error) { /* sin espacio */ }
+  productos = nuevos;
   if (c.ok && c.costos) productos.forEach((p) => { p.costo = c.costos[p.id] ?? ""; });
-  await cargarCategorias();   // antes de la lista: así "Categoría" sale agrupada al editar
+  leerCategorias(filasCategorias);   // antes de la lista: así "Categoría" sale agrupada al editar
+  lista.classList.remove("lista--esperando");
   dibujarLista();
   cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
 
@@ -121,8 +163,12 @@ function aplicarRol(rol) {
 
 // Los grupos de categorías (pestaña "Categorias"). Si no hay, salen de config.js
 async function cargarCategorias() {
+  let filas = [];
+  try { filas = await fetch(URL_API + "?hoja=categorias").then((r) => r.json()); } catch (error) { filas = []; }
+  leerCategorias(filas);
+}
+function leerCategorias(filas) {
   try {
-    const filas = await fetch(URL_API + "?hoja=categorias").then((r) => r.json());
     categoriasHoja = Array.isArray(filas)
       ? filas.filter((f) => f.categoria && f.grupo).map((f) => ({
           categoria: String(f.categoria), grupo: String(f.grupo),

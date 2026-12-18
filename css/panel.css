@@ -707,3 +707,6 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 
 /* Botón con forma de enlace ("Ver también N de categorías ocultas") */
 .enlace-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--color-primario); text-decoration: underline; cursor: pointer; }
+
+/* Lista mostrada desde la copia guardada: se ve, pero no se toca hasta que llegue la nueva */
+.lista--esperando { opacity: .55; pointer-events: none; transition: opacity .2s; }
