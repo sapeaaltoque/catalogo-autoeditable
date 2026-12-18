@@ -608,3 +608,18 @@ button.tablero__item::after {
 button.tablero__item:active { transform: scale(.96); }
 button.tablero__item.tablero__item--activo { border-color: var(--color-primario); }
 button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 13px; top: 8px; color: var(--color-primario); }
+
+/* ===== Pedidos: fotito de cada prenda ===== */
+.boleta .linea-foto { align-items: center; }
+.boleta .linea-foto > span { flex: 1; }
+.linea-foto__img {
+  flex-shrink: 0;
+  width: 48px; height: 48px;
+  border-radius: var(--radio-foto);
+  background: var(--color-fondo) center / cover no-repeat;
+  border: 1px solid var(--color-borde);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--color-gris);
+  transition: transform .2s;
+}
+@media (hover: hover) { .linea-foto__img:hover { transform: scale(1.08); } }

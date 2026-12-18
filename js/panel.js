@@ -1104,6 +1104,11 @@ function dibujarPedidos() {
   document.getElementById("lista-pedidos").innerHTML = lista.map(pedidoHTML).join("");
 }
 
+// Miniatura cuadrada de Cloudinary (la misma receta que en la lista de productos)
+function fotito(url, lado) {
+  return String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,w_${lado},h_${lado}/`);
+}
+
 function pedidoHTML(p) {
   const fecha = new Date(p.fecha).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   // Link para escribirle a la clienta (si tiene celular de 9 dígitos, le ponemos el +51)
@@ -1127,9 +1132,18 @@ function pedidoHTML(p) {
     ? `${esc(l0.producto)} · ${esc(l0.talla)}${l0.color ? " · " + esc(l0.color) : ""}`
     : `${ico("carrito")} ${prendas} prendas`;
   // La "boleta": una línea por prenda
-  const boleta = p.lineas.map((l) => `
-    <li><span>${l.cantidad} × ${esc(l.producto)} · ${esc(l.talla)}${l.color ? " · " + esc(l.color) : ""}</span>
-        <b>S/ ${(Number(l.precio || 0) * l.cantidad).toFixed(2)}</b></li>`).join("");
+  //    con la FOTITO de cada prenda: la vendedora la reconoce de un vistazo
+  //    (tocarla abre la ficha del catálogo con la foto grande)
+  const boleta = p.lineas.map((l) => {
+    const prod = productos.find((x) => x.id === l.producto_id);
+    const foto = prod && prod.foto_url ? fotito(prod.foto_url, 112) : "";
+    return `
+    <li class="linea-foto">
+        <a class="linea-foto__img" href="index.html?p=${encodeURIComponent(l.producto_id)}" target="_blank" rel="noopener"
+           ${foto ? `style="background-image:url('${foto}')"` : ""} title="Ver la prenda en el catálogo">${foto ? "" : ico("camara")}</a>
+        <span>${l.cantidad} × ${esc(l.producto)} · ${esc(l.talla)}${l.color ? " · " + esc(l.color) : ""}</span>
+        <b>S/ ${(Number(l.precio || 0) * l.cantidad).toFixed(2)}</b></li>`;
+  }).join("");
 
   return `
     <details class="item pedido pedido--${limpiar(p.estado)} ${esSeparado && sep.vencido ? "pedido--vencido" : ""}">

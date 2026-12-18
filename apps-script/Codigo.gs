@@ -302,8 +302,14 @@ function crearProducto(sobre) {
     fecha_ingreso: new Date(),
   });
   // Copia el "formato" de la fila de arriba (así visible/destacado salen como casillas)
+  // (si la hoja estaba vacía, la fila de arriba es la de TÍTULOS: no copiamos su negrita;
+  //  solo ponemos las casillas de visible y destacado)
   const ancho = hojaP.getLastColumn();
-  hojaP.getRange(ultima, 1, 1, ancho).copyTo(hojaP.getRange(ultima + 1, 1, 1, ancho), { formatOnly: true });
+  if (ultima > 1) {
+    hojaP.getRange(ultima, 1, 1, ancho).copyTo(hojaP.getRange(ultima + 1, 1, 1, ancho), { formatOnly: true });
+  } else {
+    ["visible", "destacado"].forEach((t) => hojaP.getRange(ultima + 1, columna(hojaP, t)).insertCheckboxes());
+  }
 
   // ----- 3. Una fila por talla en Variantes -----
   const hojaV = libro.getSheetByName("Variantes");

@@ -346,6 +346,15 @@ function fotoHTML(p, ancho) {
   return `<img src="${url}" alt="${p.nombre}" loading="lazy">`;
 }
 
+// Link a la ficha de una prenda (ej: .../index.html?p=ZA01): abre su foto grande
+function linkProducto(id) {
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("p", id);
+  return url.toString();
+}
+
 // Precio que paga la clienta: el de oferta si hay, si no el normal.
 function precioFinal(p) {
   const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
@@ -528,7 +537,7 @@ function actualizarBotonWhatsApp(elegida, tieneVariantes) {
   // El mensaje ya escrito. \n = salto de línea
   let mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n• ${p.nombre}`;
   if (tieneVariantes) mensaje += `\n• Talla: ${tallaElegida}\n• Color: ${colorElegido}`;
-  mensaje += `\n• Precio: S/ ${precioFinal(p).toFixed(2)}\n• Pedido: ${codigoPedido}\n¿Está disponible?`;
+  mensaje += `\n• Precio: S/ ${precioFinal(p).toFixed(2)}\n• Foto: ${linkProducto(p.id)}\n• Pedido: ${codigoPedido}\n¿Está disponible?`;
 
   // encodeURIComponent "empaqueta" el texto para que viaje dentro del link
   // (los espacios, tildes y saltos de línea no pueden ir sueltos en una URL)
@@ -693,7 +702,8 @@ function dibujarCarrito() {
     const p = todosLosProductos.find((x) => x.id === item.producto_id);
     const partes = [p.nombre, item.talla && `Talla ${item.talla}`, item.color, `x${item.cantidad}`,
       `S/ ${(precioFinal(p) * item.cantidad).toFixed(2)}`].filter((x) => x);
-    return `${i + 1}) ${partes.join(" · ")}`;
+    // Debajo de cada prenda, su link: la vendedora lo toca y ve la foto
+    return `${i + 1}) ${partes.join(" · ")}\n   ${linkProducto(p.id)}`;
   });
   const mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n${lineas.join("\n")}\n\nTotal: S/ ${total.toFixed(2)}\nPedido: ${codigoCarrito}\n¿Está disponible?`;
   enviar.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
