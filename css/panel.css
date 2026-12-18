@@ -704,3 +704,6 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .descuento-fila { display: flex; gap: 8px; }
 .descuento-fila select { flex: 0 0 72px; }
 .descuento-fila input { flex: 1; min-width: 0; }
+
+/* Botón con forma de enlace ("Ver también N de categorías ocultas") */
+.enlace-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--color-primario); text-decoration: underline; cursor: pointer; }

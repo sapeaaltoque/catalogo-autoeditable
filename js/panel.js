@@ -431,6 +431,12 @@ function esDormida(p) {
   return p.visible && stockDe(p) > 0 && dias !== null && dias >= DIAS_DORMIDA;
 }
 
+// Productos de categorías apagadas (ej. la Ropa mientras se carga el calzado):
+// no estorban en el panel. La dueña puede verlos con "Ver también…".
+let verOcultas = false;
+const enCategoriaApagada = (p) => categoriasHoja.some((c) => c.categoria === p.categoria && c.activo === false);
+const productosDelPanel = () => (verOcultas ? productos : productos.filter((p) => !enCategoriaApagada(p)));
+
 const ATAJOS = {
   sinStock:  { texto: "Sin stock",       icono: "prohibido", cumple: (p) => p.visible && stockDe(p) === 0 },
   pocoStock: { texto: "Poco stock (≤2)", icono: "alerta", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
@@ -445,7 +451,7 @@ function dibujarTablero() {
   document.getElementById("tablero").innerHTML = Object.entries(ATAJOS)
     .filter(([clave]) => esAdmin() || clave !== "dormidas")     // dormidas: solo la dueña
     .map(([clave, a]) => {
-      const cuantos = productos.filter(a.cumple).length;   // filter + length = contar
+      const cuantos = productosDelPanel().filter(a.cumple).length;   // filter + length = contar
       const activo = clave === filtroRapido ? "tablero__item--activo" : "";
       return `
         <button class="tablero__item ${activo}" data-atajo="${clave}" type="button">
@@ -455,6 +461,13 @@ function dibujarTablero() {
     })
     .join("");
 }
+
+document.getElementById("estado").addEventListener("click", (evento) => {
+  if (evento.target.id !== "ver-ocultas" || !puedoSeguir()) return;
+  verOcultas = !verOcultas;
+  pagina = 1;
+  dibujarLista();
+});
 
 // Tocar un atajo lo prende; tocarlo otra vez lo apaga
 document.getElementById("tablero").addEventListener("click", (evento) => {
@@ -468,7 +481,9 @@ document.getElementById("tablero").addEventListener("click", (evento) => {
 function dibujarLista() {
   dibujarTablero();
   const buscado = limpiar(document.getElementById("buscador-panel").value.trim());
-  const lista = productos.filter(
+  const base = productosDelPanel();
+  const escondidos = productos.length - productos.filter((p) => !enCategoriaApagada(p)).length;
+  const lista = base.filter(
     (p) =>
       (limpiar(p.nombre).includes(buscado) || limpiar(p.id).includes(buscado)) &&
       (!filtroRapido || ATAJOS[filtroRapido].cumple(p))     // segundo colador: el atajo
@@ -483,9 +498,18 @@ function dibujarLista() {
   const inicio = (pagina - 1) * POR_PAGINA;
   const pedazo = lista.slice(inicio, inicio + POR_PAGINA);
 
-  document.getElementById("estado").textContent = filtroRapido
+  const estado = document.getElementById("estado");
+  estado.textContent = filtroRapido
     ? `${lista.length} con "${ATAJOS[filtroRapido].texto}" · toca el atajo otra vez para ver todos`
-    : `${lista.length} de ${productos.length} productos · toca uno para editarlo`;
+    : `${lista.length} de ${base.length} productos · toca uno para editarlo`;
+  if (!base.length && !buscado && !filtroRapido) {
+    estado.textContent = "Todavía no hay productos. Toca «Agregar producto nuevo» para empezar.";
+  }
+  // Solo la dueña puede mirar los de categorías ocultas
+  if (esAdmin() && escondidos > 0) {
+    estado.insertAdjacentHTML("beforeend", ` · <button type="button" id="ver-ocultas" class="enlace-btn">${
+      verOcultas ? "Esconder los de categorías ocultas" : `Ver también ${escondidos} de categorías ocultas`}</button>`);
+  }
 
   // map = fotocopiadora: un <details> por producto (solo los de esta página)
   document.getElementById("lista").innerHTML = pedazo.map(itemHTML).join("");
@@ -618,7 +642,7 @@ function filaVarianteHTML(v = { talla: "", color: "", stock: 1 }) {
 
 // La línea gris de cada producto: id · precio · stock · OCULTO
 function resumen(p) {
-  const apagada = categoriasHoja.some((c) => c.categoria === p.categoria && c.activo === false);
+  const apagada = enCategoriaApagada(p);
   return `${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${stockDe(p)} en stock${p.visible ? "" : " · OCULTO"}${apagada ? " · CATEGORÍA OCULTA" : ""}`;
 }
 
