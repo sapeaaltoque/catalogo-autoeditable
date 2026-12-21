@@ -8,6 +8,7 @@
 :root {
   /* Colores (los que cambian por tienda se repiten en el tema) */
   --color-primario: #E50010;   /* rojo genérico para ofertas */
+  --color-liquidacion: #6B3FA0; /* morado genérico para liquidación */
   --color-texto: #111111;
   --color-gris: #8A8A8A;
   --color-fondo: #F6F6F6;
@@ -184,6 +185,8 @@ header .marca {
 }
 .etiqueta--oferta { background: var(--color-primario); }
 .etiqueta--nuevo  { background: var(--color-texto); }
+.etiqueta--liquidacion { background: var(--color-liquidacion); }
+.precio-oferta--liquidacion { color: var(--color-liquidacion); }
 
 .precio {
   margin: 0;
@@ -555,3 +558,7 @@ footer {
 
 /* ===== Tallas disponibles en la tarjeta ===== */
 .tarjeta__tallas { margin: 4px 0 0; font-size: 12px; letter-spacing: .04em; color: var(--color-gris, #777); }
+
+/* Chip especial "Liquidación" (solo sale si hay prendas en liquidación) */
+#chips .chip--liquidacion { color: var(--color-liquidacion); border-color: var(--color-liquidacion); font-weight: 700; }
+#chips .chip--liquidacion.chip--activo { background: var(--color-liquidacion); color: var(--color-blanco); }

@@ -73,6 +73,7 @@ const CONFIG = {
   // Paleta "gris fantasma + rosados mate" (gusto de la dueña, 16 dic)
   colores: {
     primario: "#A85C72",   // rosa viejo mate: ofertas, precios rebajados, globitos
+    liquidacion: "#7A5470", // ciruela mate: etiqueta y precio de Liquidación
     acento: "#EAD3D8",     // palo rosa mate: franja de anuncio
     barra: "#D9D7DA",      // gris fantasma mate: barra del buscador y pie
     texto: "#3B3638",      // carbón suave (no negro puro): letras y botones

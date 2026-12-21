@@ -92,6 +92,7 @@ function doPost(e) {
         if (rol !== "admin" && sobre.producto) {
           delete sobre.producto.precio;
           delete sobre.producto.precio_oferta;
+          delete sobre.producto.tipo_oferta;          // Oferta o Liquidación: solo la dueña
           // El costo lo pone UNA sola vez: si ya tiene, no se puede cambiar (solo la dueña)
           if ("costo" in sobre.producto && listarCostos()[sobre.id] !== "") delete sobre.producto.costo;
         }
@@ -235,8 +236,12 @@ function guardarProducto(sobre) {
   if (fila === -1) throw new Error("No existe el producto " + sobre.id);
 
   // Lista blanca: el panel SOLO puede tocar estas columnas
-  const PERMITIDOS = ["nombre", "categoria", "descripcion", "precio", "precio_oferta",
+  const PERMITIDOS = ["nombre", "categoria", "descripcion", "precio", "precio_oferta", "tipo_oferta",
                       "visible", "destacado", "foto_url", "fotos", "costo"];
+  // tipo_oferta: "" = Oferta (la de siempre) · "liquidacion" = Liquidación (remate)
+  if (sobre.producto && "tipo_oferta" in sobre.producto) {
+    sobre.producto.tipo_oferta = sobre.producto.tipo_oferta === "liquidacion" ? "liquidacion" : "";
+  }
   PERMITIDOS.forEach((campo) => {
     if (sobre.producto && campo in sobre.producto) {
       hojaP.getRange(fila, columna(hojaP, campo)).setValue(sobre.producto[campo]);

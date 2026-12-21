@@ -488,7 +488,8 @@ const ATAJOS = {
   pocoStock: { texto: "Poco stock (≤2)", icono: "alerta", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
   sinFoto:   { texto: "Sin foto",        icono: "camara", cumple: (p) => p.visible && !p.foto_url },
   sinCosto:  { texto: "Sin costo",       icono: "moneda", cumple: (p) => p.visible && (p.costo === "" || p.costo === undefined) },
-  enOferta:  { texto: "En oferta",       icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio },
+  enOferta:  { texto: "En oferta",       icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta !== "liquidacion" },
+  liquidacion: { texto: "En liquidación", icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta === "liquidacion" },
   ocultos:   { texto: "Ocultos",         icono: "oculto", cumple: (p) => !p.visible },
   dormidas:  { texto: `Dormidas (+${DIAS_DORMIDA} días)`, icono: "reloj", cumple: (p) => esDormida(p) },
 };
@@ -600,6 +601,12 @@ function itemHTML(p) {
           <label class="campo">Precio oferta (vacío = sin oferta)
             <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}" ${esAdmin() ? "" : "readonly"}>
           </label>
+          <!-- Oferta o Liquidación: cómo se ve la rebaja en el catálogo (solo la dueña lo cambia) -->
+          <fieldset class="campo campo--ancho tipo-oferta">
+            <legend>Si tiene precio oferta, sale como:${esAdmin() ? "" : ` ${ico("candado")}`}</legend>
+            <label class="tipo-oferta__opcion"><input type="radio" name="tipo_oferta" value="" ${p.tipo_oferta === "liquidacion" ? "" : "checked"} ${esAdmin() ? "" : "disabled"}> Oferta</label>
+            <label class="tipo-oferta__opcion tipo-oferta__opcion--liq"><input type="radio" name="tipo_oferta" value="liquidacion" ${p.tipo_oferta === "liquidacion" ? "checked" : ""} ${esAdmin() ? "" : "disabled"}> Liquidación</label>
+          </fieldset>
           ${esAdmin() || p.costo === "" || p.costo === undefined ? `
           <label class="campo">Costo (S/) ${ico("candado")} privado
             <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${esAdmin() ? p.costo ?? "" : ""}">
@@ -835,13 +842,15 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     descripcion: f.descripcion.value.trim(),
     precio: Number(f.precio.value),
     precio_oferta: oferta === "" ? "" : Number(oferta),
+    // Sin precio oferta no hay rebaja: el tipo vuelve a "Oferta" (vacío)
+    tipo_oferta: oferta === "" ? "" : (f.tipo_oferta ? f.tipo_oferta.value : ""),
     visible: f.visible.checked,
     destacado: f.destacado.checked,
   };
   // Costo: si la cajita no está (ayudante con costo ya puesto), no se manda
   if (f.costo) cambios.costo = f.costo.value === "" ? "" : Number(f.costo.value);
   // El ayudante no cambia precios: ni los mandamos (y el Apps Script igual los ignora)
-  if (!esAdmin()) { delete cambios.precio; delete cambios.precio_oferta; }
+  if (!esAdmin()) { delete cambios.precio; delete cambios.precio_oferta; delete cambios.tipo_oferta; }
   // Las filas de tallas/colores → lista de variantes
   const variantes = leerVariantes(form);
   // Fotos extra que siguen en pantalla (las que no se quitaron con ✕), cada una con su color

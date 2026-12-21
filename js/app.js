@@ -47,6 +47,7 @@ if (CONFIG.whatsappFlotante !== false) {
 // Aquí guardamos lo que llegó de la hoja y lo que la clienta eligió.
 // Cada vez que algo cambia, volvemos a "cocinar" la vitrina desde cero.
 let todosLosProductos = [];       // los 141, tal cual llegan del /exec
+const LIQUIDACION = "Liquidación";       // nombre del chip especial (prendas en remate)
 let grupoElegido = "Todo";        // qué pasillo está prendido (Ropa, Calzado...)
 let categoriaElegida = "Todo";    // qué estante dentro del pasillo ("Todo" = todo el pasillo)
 let textoBuscado = "";            // lo que se escribió en el buscador
@@ -74,9 +75,14 @@ function pintarCatalogo(productos, filasCategorias) {
   const apagadas = new Set(filas.filter((f) => !estaActiva(f)).map((f) => String(f.categoria).trim()));
   // 1. Colador fijo: solo los visibles (esto no cambia con los filtros)
   //    y que su categoría no esté apagada
-  todosLosProductos = productos.filter((p) => p.visible === true && !apagadas.has(String(p.categoria).trim()));
+  //    y que le quede stock (si se vendió todo, desaparece solo; vuelve cuando le cargan stock)
+  todosLosProductos = productos.filter((p) =>
+    p.visible === true && !apagadas.has(String(p.categoria).trim()) && stockTotal(p) > 0);
   // Si la clienta ya eligió un pasillo que ahora no existe, volvemos a "Todo"
-  if (grupoElegido !== "Todo" && !GRUPOS.some((g) => g.nombre === grupoElegido)) { grupoElegido = "Todo"; categoriaElegida = "Todo"; }
+  const grupoExiste = grupoElegido === LIQUIDACION
+    ? todosLosProductos.some(esLiquidacion)
+    : GRUPOS.some((g) => g.nombre === grupoElegido);
+  if (grupoElegido !== "Todo" && !grupoExiste) { grupoElegido = "Todo"; categoriaElegida = "Todo"; }
   dibujarChips();
   actualizarVitrina();
 
@@ -175,16 +181,19 @@ function dibujarChips() {
 
   // Menú desplegable: <optgroup> = el pasillo, <option> = cada estante
   // value "g:Ropa" = todo el pasillo · "c:Vestidos" = solo ese estante
+  // Chip especial "Liquidación": solo aparece si hay alguna prenda en liquidación
+  const hayLiquidacion = todosLosProductos.some(esLiquidacion);
   document.getElementById("selector-categoria").innerHTML =
     `<option value="g:Todo">Todo</option>` +
+    (hayLiquidacion ? `<option value="g:${LIQUIDACION}">${LIQUIDACION}</option>` : "") +
     grupos.map((g) => {
       const cats = categoriasDe(g);
       return `<optgroup label="${g}"><option value="g:${g}">Todo en ${g}</option>` +
         cats.map((c) => `<option value="c:${c}">${c}</option>`).join("") + `</optgroup>`;
     }).join("");
 
-  document.getElementById("chips").innerHTML = ["Todo", ...grupos]
-    .map((g) => `<button class="chip" data-grupo="${g}">${g}</button>`)
+  document.getElementById("chips").innerHTML = ["Todo", ...(hayLiquidacion ? [LIQUIDACION] : []), ...grupos]
+    .map((g) => `<button class="chip ${g === LIQUIDACION ? "chip--liquidacion" : ""}" data-grupo="${g}">${g}</button>`)
     .join("");
 }
 
@@ -205,7 +214,7 @@ document.querySelector(".filtros").addEventListener("click", (evento) => {
 // La 2.ª fila: solo si el pasillo tiene más de 1 estante
 function dibujarSubchips() {
   const sub = document.getElementById("subchips");
-  const cats = grupoElegido === "Todo" ? [] : categoriasDe(grupoElegido);
+  const cats = grupoElegido === "Todo" || grupoElegido === LIQUIDACION ? [] : categoriasDe(grupoElegido);
   sub.hidden = cats.length <= 1;
   if (sub.hidden) return;
   sub.innerHTML = [`<button class="chip" data-categoria="Todo">Ver todo</button>`,
@@ -250,7 +259,8 @@ function limpiar(texto) {
 function actualizarVitrina() {
   // 3a. Primer colador: el pasillo y el estante ("Todo" deja pasar a todos)
   let lista = todosLosProductos
-    .filter((p) => grupoElegido === "Todo" || grupoDe(p.categoria) === grupoElegido)
+    .filter((p) => grupoElegido === "Todo" ||
+      (grupoElegido === LIQUIDACION ? esLiquidacion(p) : grupoDe(p.categoria) === grupoElegido))
     .filter((p) => categoriaElegida === "Todo" || p.categoria === categoriaElegida);
 
   // 3b. Segundo colador: el texto del buscador (dentro del nombre)
@@ -304,7 +314,9 @@ function mostrarProductos(lista) {
 
       // Etiqueta
       let etiqueta = "";
-      if (hayOferta) {
+      if (hayOferta && esLiquidacion(p)) {
+        etiqueta = `<span class="etiqueta etiqueta--liquidacion">Liquidación</span>`;
+      } else if (hayOferta) {
         etiqueta = `<span class="etiqueta etiqueta--oferta">Oferta</span>`;
       } else if (p.destacado === true) {
         etiqueta = `<span class="etiqueta etiqueta--nuevo">Nuevo</span>`;
@@ -312,7 +324,7 @@ function mostrarProductos(lista) {
 
       // Precio
       const precioHTML = hayOferta
-        ? `<p class="precio"><span class="precio-oferta">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
+        ? `<p class="precio"><span class="precio-oferta ${esLiquidacion(p) ? "precio-oferta--liquidacion" : ""}">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
         : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
 
       // La tarjeta
@@ -409,6 +421,16 @@ function linkProducto(id) {
   url.hash = "";
   url.searchParams.set("p", id);
   return url.toString();
+}
+
+// Suma el stock de todas sus tallas y colores (reduce = ir sumando en una alcancía)
+function stockTotal(p) {
+  return (p.variantes || []).reduce((suma, v) => suma + (Number(v.stock) || 0), 0);
+}
+
+// Liquidación = una oferta marcada como "remate" desde el panel (columna tipo_oferta)
+function esLiquidacion(p) {
+  return p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta === "liquidacion";
 }
 
 // Precio que paga la clienta: el de oferta si hay, si no el normal.
@@ -543,7 +565,7 @@ function dibujarDetalle() {
   }
 
   const precioHTML = hayOferta
-    ? `<p class="precio"><span class="precio-oferta">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
+    ? `<p class="precio"><span class="precio-oferta ${esLiquidacion(p) ? "precio-oferta--liquidacion" : ""}">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
     : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
 
   document.getElementById("detalle-cuerpo").innerHTML = `
