@@ -88,11 +88,13 @@ Es el ÚNICO archivo de código que se cambia. Cada línea tiene su explicación
 | `logo`, `favicon` | `"img/logo-modatina.png"` | pon las imágenes en `img/` |
 | `colores` | `primario: "#0077FF"` | los de la tienda |
 
-Además, **3 líneas fuera de config.js** (son las que lee WhatsApp/Android antes que el código):
+Además, **3 cosas fuera de config.js** (son las que lee WhatsApp/Android antes que el código):
 
-- [ ] `index.html` → `<title>Moda Tina | Catálogo</title>` (lo que sale al compartir el link)
+- [ ] `index.html` → el bloque del `<title>` y las líneas `og:` (lo que sale al compartir el link):
+  nombre, descripción y el link completo de la imagen, ej:
+  `https://sapeaaltoque.github.io/modatina/img/compartir-modatina.jpg?v=1` (JPG de 1200x630, menos de 300 KB)
 - [ ] `panel.webmanifest` → `"id"`, `"name"`, `"short_name"` y `"description"` con el nombre nuevo
-- [ ] Borra de `img/` el logo y favicon de Sileliz (no son de esta tienda)
+- [ ] Borra de `img/` el logo, el favicon y `compartir-sileliz.jpg` de Sileliz (no son de esta tienda)
 
 Luego:
 ```
@@ -133,6 +135,6 @@ En 1-2 minutos queda en: `https://sapeaaltoque.github.io/modatina/`
 ## Cuando mejores la plantilla
 
 Si arreglas algo en `catalogo-autoeditable`, para pasarlo a una tienda copia **todo menos**
-`js/config.js`, `img/`, el `<title>` de `index.html` y `panel.webmanifest`.
+`js/config.js`, `img/`, el bloque del `<title>` y las líneas `og:` de `index.html` y `panel.webmanifest`.
 Si cambiaste `apps-script/Codigo.gs`, pégalo también en el Apps Script de **esa** hoja
 y publica **Nueva versión**. Sube el número `?v=` en `index.html` y `panel.html`.

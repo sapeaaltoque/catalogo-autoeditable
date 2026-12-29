@@ -3,8 +3,25 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <!-- ✏️ CAMBIAR por tienda: es lo que se ve al compartir el link por WhatsApp -->
+    <!-- ✏️ CAMBIAR por tienda: de aquí hasta "FIN", es lo que se ve al compartir el link.
+         Manzanita: es la "tarjeta de presentación" del link. WhatsApp y Facebook la leen
+         sin ejecutar JavaScript, por eso va escrita aquí y no en config.js. -->
     <title>Sileliz.mas | Catálogo</title>
+    <meta name="description" content="Moda de la talla L a la 3XL. Mira el catálogo, elige tu talla y pide por WhatsApp. Envíos a todo el Perú.">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="es_PE">
+    <meta property="og:site_name" content="Sileliz.mas">
+    <meta property="og:title" content="Sileliz.mas | Más que una talla">
+    <meta property="og:description" content="Moda de la talla L a la 3XL. Mira el catálogo, elige tu talla y pide por WhatsApp. Envíos a todo el Perú.">
+    <!-- La imagen necesita el link COMPLETO (https://...). Mide 1200x630.
+         Si cambias la imagen, sube el ?v= para que no muestren la vieja. -->
+    <meta property="og:image" content="https://sapeaaltoque.github.io/catalogo-autoeditable/img/compartir-sileliz.jpg?v=1">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Logo de Sileliz, más que una talla">
+    <meta name="twitter:card" content="summary_large_image">
+    <!-- FIN de la tarjeta de presentación -->
 
     <!-- La ficha de la tienda: va PRIMERO para pintar sus colores antes de dibujar -->
     <script src="js/config.js?v=26"></script>
