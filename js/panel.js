@@ -25,6 +25,9 @@ let filtroRapido = "";
 const POR_PAGINA = 10;
 let pagina = 1;
 
+// Si entró por el link del WhatsApp (panel.html?pedido=S-K3J9Q): cuál pedido hay que abrir
+let pedidoDelLink = (new URLSearchParams(location.search).get("pedido") || "").trim().toUpperCase();
+
 // ===== 1. ¿Ya tiene clave guardada? =====
 if (localStorage.getItem(BOLSILLO)) {
   abrirPanel();
@@ -104,6 +107,7 @@ async function abrirPanel(rol) {
   }
   aplicarRol(rol);
   document.getElementById("panel").hidden = false;
+  if (pedidoDelLink) mostrarVista("pedidos");          // vino por el link: de frente a Pedidos
   document.getElementById("salir").hidden = false;     // ya entró: aparece "Cerrar sesión"
   // COPIA GUARDADA: mostramos al toque la última lista (la misma que guarda el
   // catálogo), pero "con vidrio": no se puede tocar hasta que llegue la nueva,
@@ -128,6 +132,7 @@ async function abrirPanel(rol) {
       fetch(URL_API).then((r) => r.json()),
       enviar({ accion: "listarCostos" }),
       fetch(URL_API + "?hoja=categorias").then((r) => r.json()).catch(() => []),
+      cargarPromos(),
     ]);
     if (!Array.isArray(nuevos)) throw new Error("Respuesta rara de la hoja");
   } catch (error) {
@@ -136,15 +141,17 @@ async function abrirPanel(rol) {
     return;                                   // la lista vieja se queda "con vidrio": solo para mirar
   }
   // Guardamos la copia ANTES de ponerle el costo (el costo nunca se guarda en el equipo)
-  try { localStorage.setItem(BOLSILLO_COPIA, JSON.stringify({ productos: nuevos, categorias: filasCategorias })); } catch (error) { /* sin espacio */ }
+  try { localStorage.setItem(BOLSILLO_COPIA, JSON.stringify({ productos: nuevos, categorias: filasCategorias, promociones: promosDeHoy() })); } catch (error) { /* sin espacio */ }
   productos = nuevos;
   if (c.ok && c.costos) productos.forEach((p) => { p.costo = c.costos[p.id] ?? ""; });
   leerCategorias(filasCategorias);   // antes de la lista: así "Categoría" sale agrupada al editar
   lista.classList.remove("lista--esperando");
   dibujarLista();
-  cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
+  if (pedidoDelLink) abrirPedidoDelLink();
+  else cargarPedidos();     // por detrás: para el globito rojo de "Pedidos nuevos"
 
   dibujarCategorias();
+  dibujarPromos();
   // La lista de categorías del formulario "Agregar", agrupada como en el catálogo
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
 }
@@ -409,6 +416,302 @@ document.getElementById("guardar-categorias").addEventListener("click", async (e
   document.getElementById("categoria-agregar").innerHTML = opcionesCategoria("");
 });
 
+// =====================================================================
+// ===== PROMOCIONES (3x2 y 3 x monto) =====
+// Manzanita: cada promo es una canasta. Se le pone nombre, tipo y
+// fechas, y mete las prendas. Se guarda en la pestaña "Promociones" de la
+// hoja. El cálculo está en js/promos.js (y Codigo.gs lo repite al guardar).
+// =====================================================================
+let promosPanel = [];              // TODAS: también pausadas, futuras, terminadas y eliminadas (los pedidos viejos las usan)
+let promosListas = false;          // false = Codigo.gs todavía es el viejo (o no hubo internet)
+let promoElegidas = new Set();     // ids marcados en el formulario
+const formPromo = document.getElementById("form-promo");
+const dialogoPromo = document.getElementById("dialogo-promo");      // la ventana flotante donde vive
+
+async function cargarPromos() {
+  const r = await enviar({ accion: "listarPromos" });
+  if (r.ok) { promosPanel = limpiarPromos(r.promos); promosListas = true; }
+}
+const promosDeHoy = () => promosPanel.filter((p) => promoVigente(p, diaPeru()));
+
+// " · 3x2" para la línea gris de una prenda (o nada)
+function marcaPromo(id) {
+  const promo = promoDePrenda(id, promosDeHoy());
+  return promo ? ` · ${etiquetaPromo(promo)}` : "";
+}
+
+// Pasa las prendas de una venta o pedido por la calculadora
+function conPromos(lineas, promos) {
+  return aplicarPromos(lineas.map((l) => {
+    const p = productos.find((x) => x.id === l.producto_id);
+    return { producto_id: l.producto_id, cantidad: l.cantidad, precio: l.precio, normal: p ? Number(p.precio) : l.precio };
+  }), promos);
+}
+
+// Al cambiar prendas valen las promos del día del pedido y las que ya tenía
+// (la misma regla que editarLineas en Codigo.gs)
+function promosDelPedido(p) {
+  const dia = diaPeru(p.fecha);
+  return promosPanel.filter((x) => promoVigente(x, dia) || (!x.pendiente && p.lineas.some((l) => l.promo_id === x.promo_id)));
+}
+
+function estadoPromo(p) {
+  const hoy = diaPeru();
+  if (p.hasta && p.hasta < hoy) return "Terminada";
+  if (!p.activo) return p.pendiente ? "Por aprobar" : "Pausada";
+  return p.desde > hoy ? "Programada" : "Activa";
+}
+// "2026-12-28" → "28 dic"
+const diaCorto = (t) => (t ? new Date(`${t}T12:00:00`).toLocaleDateString("es-PE", { day: "numeric", month: "short" }) : "");
+
+// Una promo activa que no llega a 3 prendas en stock no se puede completar
+function avisoStockPromo(promo) {
+  const quedan = productos.filter((p) => promo.productos.includes(p.id)).reduce((s, p) => s + stockDe(p), 0);
+  return quedan >= 3 ? "" : `<small class="promo-fila__ojo">Solo queda${quedan === 1 ? "" : "n"} ${quedan} en stock: no alcanza para 3. Edita la promo y marca más prendas.</small>`;
+}
+
+function dibujarPromos() {
+  const orden = ["Por aprobar", "Activa", "Programada", "Pausada", "Terminada"];
+  const lista = promosPanel.filter((p) => !p.eliminada).sort((a, b) => orden.indexOf(estadoPromo(a)) - orden.indexOf(estadoPromo(b)));
+  // Globito en el título: cuántas esperan a la administradora
+  const porAprobar = lista.filter((p) => estadoPromo(p) === "Por aprobar").length;
+  const globo = document.getElementById("promos-por-aprobar");
+  globo.hidden = !porAprobar;
+  globo.textContent = `${porAprobar} por aprobar`;
+  document.getElementById("lista-promos").innerHTML = !promosListas
+    ? `<p class="aviso-costo">${ico("alerta")} No se pudieron leer las promos. Si es la primera vez, falta pegar el Codigo.gs nuevo en Apps Script y publicar una Nueva versión.</p>`
+    : lista.map((p) => {
+      const estado = estadoPromo(p);
+      return `
+      <div class="promo-fila promo-fila--${estado.toLowerCase().replace(" ", "-")}">
+        <span class="promo-fila__texto">
+          <b>${esc(p.nombre)}</b>
+          <small>${etiquetaPromo(p)} · ${p.productos.length} prenda${p.productos.length === 1 ? "" : "s"} · ${p.hasta ? `del ${diaCorto(p.desde)} al ${diaCorto(p.hasta)}` : `desde el ${diaCorto(p.desde)}`}</small>
+          ${estado === "Activa" ? avisoStockPromo(p) : ""}
+        </span>
+        <span class="promo-fila__estado">${estado}</span>
+        <button type="button" class="btn-texto" data-promo-accion="editar" data-id="${esc(p.promo_id)}">Editar</button>
+        ${estado === "Terminada" ? "" : `<button type="button" class="btn-texto" data-promo-accion="pausar" data-id="${esc(p.promo_id)}">${p.activo ? "Pausar" : p.pendiente ? "Aprobar" : "Activar"}</button>`}
+        <button type="button" class="btn-texto" data-promo-accion="eliminar" data-id="${esc(p.promo_id)}">Eliminar</button>
+      </div>`;
+    }).join("") || `<p class="pedido__ayuda">Todavía no hay promos. Toca «Nueva promo» para crear la primera.</p>`;
+  document.getElementById("nueva-promo").hidden = !promosListas;
+}
+
+// Con la ventana abierta el aviso sale adentro; si ya se cerró, debajo de la lista
+function avisoPromo(texto, tipo = "") {
+  const m = document.getElementById(dialogoPromo.open ? "promo-error" : "promo-guardado");
+  m.className = `guardado ${tipo ? `guardado--${tipo}` : ""}`;
+  m.textContent = texto;
+}
+
+// Abre el formulario: vacío (nueva) o con los datos de una promo
+function abrirPromo(p) {
+  const f = formPromo.elements;
+  formPromo.reset();
+  f.promo_id.value = p ? p.promo_id : "";
+  f.activo.value = p && !p.activo ? "no" : "si";
+  f.nombre.value = p ? p.nombre : "";
+  f.tipo.value = p ? p.tipo : "3x2";
+  f.monto.value = p && p.tipo !== "3x2" ? p.monto : "";
+  f.desde.value = p ? p.desde : diaPeru();
+  f.hasta.value = p ? p.hasta : "";
+  promoElegidas = new Set(p ? p.productos : []);
+  delete formPromo.dataset.cambios;
+  document.getElementById("promo-categoria").innerHTML = `<option value="">Todas las categorías</option>` +
+    gruposActuales().map((g) => `<optgroup label="${esc(g.nombre)}">${g.categorias.map((c) => `<option>${esc(c)}</option>`).join("")}</optgroup>`).join("");
+  document.getElementById("promo-buscar").value = "";
+  document.getElementById("promo-titulo").textContent = p ? "Editar promo" : "Nueva promo";
+  avisoPromo("");                              // borra el aviso viejo de la lista...
+  dibujarFormPromo();
+  dialogoPromo.showModal();
+  avisoPromo("");                              // ...y el de la ventana
+  dialogoPromo.scrollTop = 0;
+}
+function cerrarPromo() {
+  dialogoPromo.close();
+  delete formPromo.dataset.cambios;
+  dibujarPromos();
+}
+
+// Si la prenda ya está en otra promo activa en esas fechas, no se puede marcar
+function otraPromoDe(id) {
+  const f = formPromo.elements;
+  return promosPanel.find((p) => p.activo && p.promo_id !== f.promo_id.value && p.productos.includes(id) &&
+    (!f.hasta.value || p.desde <= f.hasta.value) && (!p.hasta || f.desde.value <= p.hasta));
+}
+// Las prendas que pasan los dos coladores (buscador y categoría)
+function prendasParaPromo() {
+  const buscado = limpiar(document.getElementById("promo-buscar").value.trim());
+  const categoria = document.getElementById("promo-categoria").value;
+  return productos.filter((p) => (promoElegidas.has(p.id) || (p.visible && (verOcultas || !enCategoriaApagada(p)))) &&
+    (!categoria || p.categoria === categoria) && limpiar(`${p.nombre} ${p.id}`).includes(buscado));
+}
+
+function dibujarFormPromo() {
+  const f = formPromo.elements;
+  document.getElementById("promo-monto").hidden = f.tipo.value === "3x2";
+  document.getElementById("promo-prendas").innerHTML = prendasParaPromo().map((p) => {
+    const otra = otraPromoDe(p.id);
+    return `
+      <label class="promo-prenda ${otra ? "promo-prenda--ocupada" : ""}">
+        <input type="checkbox" value="${esc(p.id)}" ${promoElegidas.has(p.id) ? "checked" : ""} ${otra && !promoElegidas.has(p.id) ? "disabled" : ""}>
+        <span class="linea-foto__img" ${p.foto_url ? `style="background-image:url('${fotito(p.foto_url, 112)}')"` : ""}>${p.foto_url ? "" : ico("camara")}</span>
+        <span class="elegir__texto"><b>${esc(p.nombre)}</b><small>${esc(p.id)} · S/ ${Number(p.precio).toFixed(2)}${p.precio_oferta !== "" && Number(p.precio_oferta) < Number(p.precio) ? ` · su oferta de S/ ${Number(p.precio_oferta).toFixed(2)} no se aplica mientras dure la promo` : ""}${otra ? ` · ya está en «${esc(otra.nombre)}»` : ""}</small></span>
+      </label>`;
+  }).join("") || `<p class="contador">No hay prendas que coincidan.</p>`;
+  dibujarCuentaPromo();
+}
+
+// "12 prendas marcadas" + una alerta si el monto no conviene
+function dibujarCuentaPromo() {
+  const f = formPromo.elements;
+  const elegidas = productos.filter((p) => promoElegidas.has(p.id));
+  document.getElementById("promo-cuenta").textContent =
+    `${elegidas.length} prenda${elegidas.length === 1 ? "" : "s"} marcada${elegidas.length === 1 ? "" : "s"}`;
+  const avisos = [];
+  const monto = Number(f.monto.value);
+  if (f.tipo.value === "3xmonto" && monto > 0 && elegidas.length) {
+    // Lo peor que puede pasar: que se lleve 3 unidades de la más barata, o 3 de la que más costó
+    const precioMin = Math.min(...elegidas.map((p) => Number(p.precio))) * 3;
+    const costos = elegidas.filter((p) => p.costo !== "" && p.costo !== undefined).map((p) => Number(p.costo));
+    const costoMax = costos.length ? Math.max(...costos) * 3 : 0;
+    if (precioMin <= monto) avisos.push(`Las prendas más baratas cuestan S/ ${precioMin.toFixed(2)} las 3: a esas no se les aplica la promo, porque no ahorran.`);
+    if (esAdmin() && costoMax > monto) avisos.push(`Ojo: si se lleva 3 de las que más te costaron (S/ ${costoMax.toFixed(2)}), vendes por debajo del costo.`);
+  }
+  document.getElementById("promo-avisos").innerHTML = avisos.map((t) => `<p class="aviso-costo">${ico("alerta")} ${t}</p>`).join("");
+}
+
+document.getElementById("nueva-promo").addEventListener("click", () => abrirPromo(null));
+// Cancelar, ✕, Esc o tocar fuera: si cambió algo, pregunta antes
+function salirDePromo() {
+  if (formPromo.dataset.cambios && !confirm("¿Descartar los cambios de esta promo?")) return;
+  cerrarPromo();
+}
+document.getElementById("cancelar-promo").addEventListener("click", salirDePromo);
+document.getElementById("promo-cerrar").addEventListener("click", salirDePromo);
+dialogoPromo.addEventListener("cancel", (evento) => { evento.preventDefault(); salirDePromo(); });
+// (tocar fuera no la cierra: así no se pierde lo escrito)
+["promo-buscar", "promo-categoria"].forEach((id) => document.getElementById(id).addEventListener("input", dibujarFormPromo));
+document.getElementById("promo-marcar").addEventListener("click", () => {
+  prendasParaPromo().forEach((p) => { if (!otraPromoDe(p.id)) promoElegidas.add(p.id); });
+  formPromo.dataset.cambios = "1";
+  dibujarFormPromo();
+});
+document.getElementById("promo-desmarcar").addEventListener("click", () => {
+  prendasParaPromo().forEach((p) => promoElegidas.delete(p.id));
+  formPromo.dataset.cambios = "1";
+  dibujarFormPromo();
+});
+formPromo.addEventListener("change", (evento) => {
+  const el = evento.target;
+  if (el.id === "promo-categoria" || el.id === "promo-buscar") return;      // solo filtran
+  formPromo.dataset.cambios = "1";
+  if (el.type === "checkbox") {
+    if (el.checked) promoElegidas.add(el.value); else promoElegidas.delete(el.value);
+    return dibujarCuentaPromo();                   // sin redibujar la lista: que no salte el scroll
+  }
+  if (["tipo", "desde", "hasta"].includes(el.name)) dibujarFormPromo();
+});
+formPromo.elements.monto.addEventListener("input", dibujarCuentaPromo);
+
+// ----- La clave de administrador -----
+// La vendedora arma la promo; para que corra, la administradora escribe su clave aquí.
+// La clave viaja una sola vez al Apps Script y NO se guarda en el equipo.
+// Responde: { clave } = activar · { despues: true } = dejarla por aprobar · null = canceló
+const dialogoClave = document.getElementById("dialogo-clave");
+const formClaveAdmin = document.getElementById("form-clave-admin");
+let responderClave = null;
+function pedirClaveAdmin(puedeEsperar, queHace = "Activar") {
+  formClaveAdmin.reset();
+  document.getElementById("clave-titulo").textContent = `${queHace} la promo`;
+  document.getElementById("clave-boton").textContent = `${queHace} promo`;
+  document.getElementById("clave-despues").hidden = !puedeEsperar;
+  document.getElementById("clave-nota").hidden = !puedeEsperar;
+  dialogoClave.showModal();
+  return new Promise((responder) => { responderClave = responder; });
+}
+function cerrarClave(respuesta) {
+  if (responderClave) responderClave(respuesta);
+  responderClave = null;
+  formClaveAdmin.reset();                  // que la clave no quede escrita
+  if (dialogoClave.open) dialogoClave.close();
+}
+formClaveAdmin.addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  cerrarClave({ clave: formClaveAdmin.elements.clave_admin.value });
+});
+document.getElementById("clave-despues").addEventListener("click", () => cerrarClave({ despues: true }));
+document.getElementById("clave-cerrar").addEventListener("click", () => cerrarClave(null));
+dialogoClave.addEventListener("close", () => cerrarClave(null));      // tecla Esc
+
+async function mandarPromo(promo, textoOk, claveAdmin) {
+  avisoPromo("Guardando…");
+  const r = await enviar({ accion: "guardarPromo", promo, clave_admin: claveAdmin });
+  if (!r.ok) { avisoPromo(r.error || "No se pudo guardar.", "error"); return false; }
+  promosPanel = limpiarPromos(r.promos);
+  cerrarPromo();
+  avisoPromo(textoOk, "ok");
+  if (!haySinGuardar()) dibujarLista();            // para que se vea "3x2" en cada prenda
+  return true;
+}
+
+formPromo.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const f = formPromo.elements;
+  if (f.tipo.value === "3xmonto" && !(Number(f.monto.value) > 0)) return avisoPromo("Escribe cuánto cuestan las 3 prendas.", "error");
+  if (!promoElegidas.size) return avisoPromo("Marca al menos una prenda.", "error");
+  const boton = formPromo.querySelector("button[type=submit]");
+  const antes = promosPanel.find((p) => p.promo_id === f.promo_id.value);
+  let activo = f.activo.value === "si", pendiente = Boolean(antes && antes.pendiente), clave;
+  if (!esAdmin()) {
+    const r = await pedirClaveAdmin(true);
+    if (!r) return;                                  // cerró la ventanita: sigue editando
+    activo = !r.despues;
+    pendiente = Boolean(r.despues);
+    clave = r.clave;
+  }
+  boton.disabled = true;
+  await mandarPromo({
+    promo_id: f.promo_id.value, nombre: f.nombre.value.trim(), tipo: f.tipo.value, monto: Number(f.monto.value) || "",
+    desde: f.desde.value, hasta: f.hasta.value, activo, pendiente, productos: [...promoElegidas],
+  }, pendiente ? "✓ Guardada. Empieza cuando la administradora la apruebe." : "✓ Promo guardada.", clave);
+  boton.disabled = false;
+});
+
+document.getElementById("lista-promos").addEventListener("click", async (evento) => {
+  const boton = evento.target.closest("[data-promo-accion]");
+  if (!boton) return;
+  const p = promosPanel.find((x) => x.promo_id === boton.dataset.id);
+  if (boton.dataset.promoAccion === "editar") return abrirPromo(p);
+  if (boton.dataset.promoAccion === "eliminar") {
+    if (!confirm(`¿Eliminar la promo «${p.nombre}»? Ya no se podrá recuperar. Las ventas que ya la usaron no cambian.`)) return;
+    // La vendedora borra sola lo que está por aprobar; lo demás, con la clave
+    const permiso = !esAdmin() && !p.pendiente ? await pedirClaveAdmin(false, "Eliminar") : {};
+    if (!permiso) return;
+    boton.disabled = true;
+    avisoPromo("Eliminando…");
+    const r = await enviar({ accion: "eliminarPromo", promo_id: p.promo_id, clave_admin: permiso.clave });
+    boton.disabled = false;
+    if (!r.ok) {
+      return avisoPromo(r.error === "Acción desconocida"
+        ? "Falta pegar el Codigo.gs nuevo en Apps Script y publicar una Nueva versión."
+        : r.error || "No se pudo eliminar.", "error");
+    }
+    promosPanel = limpiarPromos(r.promos);
+    dibujarPromos();
+    avisoPromo("✓ Promo eliminada.", "ok");
+    if (!haySinGuardar()) dibujarLista();
+    return;
+  }
+  // Pausar no pide clave; activar, sí (a la vendedora)
+  const permiso = !p.activo && !esAdmin() ? await pedirClaveAdmin(false) : {};
+  if (!permiso) return;
+  boton.disabled = true;
+  await mandarPromo({ ...p, activo: !p.activo, pendiente: false }, p.activo ? "✓ Promo pausada." : "✓ Promo activada.", permiso.clave);
+  boton.disabled = false;
+});
+
 // Después de guardar: se ve "✓ Guardado" un ratito y la tarjeta se cierra sola
 function guardadoYCerrar(caja, texto) {
   caja.open = true;
@@ -488,7 +791,8 @@ const ATAJOS = {
   pocoStock: { texto: "Poco stock (≤2)", icono: "alerta", cumple: (p) => p.visible && stockDe(p) > 0 && stockDe(p) <= 2 },
   sinFoto:   { texto: "Sin foto",        icono: "camara", cumple: (p) => p.visible && !p.foto_url },
   sinCosto:  { texto: "Sin costo",       icono: "moneda", cumple: (p) => p.visible && (p.costo === "" || p.costo === undefined) },
-  enOferta:  { texto: "En oferta",       icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta !== "liquidacion" },
+  enOferta:  { texto: "En oferta",       icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio && !p.tipo_oferta },
+  preventa:  { texto: "En preventa",     icono: "reloj", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta === "preventa" },
   liquidacion: { texto: "En liquidación", icono: "etiqueta", cumple: (p) => p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta === "liquidacion" },
   ocultos:   { texto: "Ocultos",         icono: "oculto", cumple: (p) => !p.visible },
   dormidas:  { texto: `Dormidas (+${DIAS_DORMIDA} días)`, icono: "reloj", cumple: (p) => esDormida(p) },
@@ -496,7 +800,7 @@ const ATAJOS = {
 
 function dibujarTablero() {
   document.getElementById("tablero").innerHTML = Object.entries(ATAJOS)
-    .filter(([clave]) => esAdmin() || clave !== "dormidas")     // dormidas: solo la dueña
+    .filter(([clave]) => esAdmin() || !["dormidas", "sinFoto", "sinCosto"].includes(clave))     // esos son tarea de la dueña
     .map(([clave, a]) => {
       const cuantos = productosDelPanel().filter(a.cumple).length;   // filter + length = contar
       const activo = clave === filtroRapido ? "tablero__item--activo" : "";
@@ -548,9 +852,9 @@ function dibujarLista() {
   const estado = document.getElementById("estado");
   estado.textContent = filtroRapido
     ? `${lista.length} con "${ATAJOS[filtroRapido].texto}" · toca el atajo otra vez para ver todos`
-    : `${lista.length} de ${base.length} productos · toca uno para editarlo`;
+    : `${lista.length} de ${base.length} productos · toca uno para ${esAdmin() ? "editarlo" : "ver sus tallas y stock"}`;
   if (!base.length && !buscado && !filtroRapido) {
-    estado.textContent = "Todavía no hay productos. Toca «Agregar producto nuevo» para empezar.";
+    estado.textContent = `Todavía no hay productos. ${esAdmin() ? "Toca «Ingreso de mercadería» para empezar." : "La administradora los ingresa."}`;
   }
   // Solo la dueña puede mirar los de categorías ocultas
   if (esAdmin() && escondidos > 0) {
@@ -569,6 +873,7 @@ function dibujarLista() {
 
 // ===== 5. Cómo se ve cada producto =====
 function itemHTML(p) {
+  if (!esAdmin()) return itemSoloVerHTML(p);      // la vendedora mira, no edita
   const miniatura = (url, lado) =>
     String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,w_${lado},h_${lado}/`);
   const foto = p.foto_url ? `style="background-image:url('${miniatura(p.foto_url, 96)}')"` : "";
@@ -594,26 +899,28 @@ function itemHTML(p) {
             <input name="categoria_nueva" type="text" placeholder="Nombre de la nueva categoría" hidden>
             <select name="categoria_grupo" hidden aria-label="Grupo de la nueva categoría"></select>
           </label>
-          <!-- readonly: el ayudante ve el precio pero no lo puede cambiar (el Apps Script tampoco lo deja) -->
-          <label class="campo">Precio (S/)${esAdmin() ? "" : ` ${ico("candado")}`}
-            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio}" required ${esAdmin() ? "" : "readonly"}>
+          <label class="campo">Precio (S/)
+            <input name="precio" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio}" required>
           </label>
-          <label class="campo">Precio oferta (vacío = sin oferta)
-            <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}" ${esAdmin() ? "" : "readonly"}>
+          <label class="campo">Precio especial (vacío = ninguno)
+            <input name="precio_oferta" type="number" min="0" step="0.01" inputmode="decimal" value="${p.precio_oferta}">
           </label>
-          <!-- Oferta o Liquidación: cómo se ve la rebaja en el catálogo (solo la dueña lo cambia) -->
+          <!-- Oferta, Preventa o Liquidación: cómo se ve la rebaja en el catálogo (solo la dueña lo cambia) -->
           <fieldset class="campo campo--ancho tipo-oferta">
-            <legend>Si tiene precio oferta, sale como:${esAdmin() ? "" : ` ${ico("candado")}`}</legend>
-            <label class="tipo-oferta__opcion"><input type="radio" name="tipo_oferta" value="" ${p.tipo_oferta === "liquidacion" ? "" : "checked"} ${esAdmin() ? "" : "disabled"}> Oferta</label>
-            <label class="tipo-oferta__opcion tipo-oferta__opcion--liq"><input type="radio" name="tipo_oferta" value="liquidacion" ${p.tipo_oferta === "liquidacion" ? "checked" : ""} ${esAdmin() ? "" : "disabled"}> Liquidación</label>
+            <legend>Si tiene precio especial, sale como:</legend>
+            <label class="tipo-oferta__opcion"><input type="radio" name="tipo_oferta" value="" ${p.tipo_oferta ? "" : "checked"}> Oferta</label>
+            <label class="tipo-oferta__opcion tipo-oferta__opcion--pre"><input type="radio" name="tipo_oferta" value="preventa" ${p.tipo_oferta === "preventa" ? "checked" : ""}> Preventa</label>
+            <label class="tipo-oferta__opcion tipo-oferta__opcion--liq"><input type="radio" name="tipo_oferta" value="liquidacion" ${p.tipo_oferta === "liquidacion" ? "checked" : ""}> Liquidación</label>
           </fieldset>
-          ${esAdmin() || p.costo === "" || p.costo === undefined ? `
+          <!-- Al pasar este día, la prenda vuelve sola a su precio normal -->
+          <label class="campo campo--ancho">Hasta qué día (vacío = sin fin; en preventa es obligatorio)
+            <input name="oferta_hasta" type="date" value="${esc(p.oferta_hasta || "")}">
+          </label>
+          ${promoDePrenda(p.id, promosDeHoy()) ? `<p class="pedido__ayuda campo--ancho">Está en la promo «${esc(promoDePrenda(p.id, promosDeHoy()).nombre)}»: mientras dure, no se aplica el precio especial.</p>` : ""}
           <label class="campo">Costo (S/) ${ico("candado")} privado
-            <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${esAdmin() ? p.costo ?? "" : ""}">
-            ${esAdmin() ? "" : `<small class="costo-nota">Revísalo bien: una vez guardado ya no se puede cambiar</small>`}
-          </label>` : `
-          <p class="campo costo-listo">${ico("candado")} Costo ya registrado<small>Solo la dueña puede cambiarlo</small></p>`}
-          ${esAdmin() ? `<p class="campo ganancia-hint ${gananciaTexto(p).startsWith("⚠️") ? "ganancia-hint--pierde" : ""}">${gananciaTexto(p)}</p>` : ""}
+            <input name="costo" type="number" min="0" step="0.01" inputmode="decimal" value="${p.costo ?? ""}">
+          </label>
+          <p class="campo ganancia-hint ${gananciaTexto(p).startsWith("⚠️") ? "ganancia-hint--pierde" : ""}">${gananciaTexto(p)}</p>
           <label class="campo campo--ancho">Descripción
             <input name="descripcion" type="text" value="${esc(p.descripcion)}">
           </label>
@@ -630,9 +937,10 @@ function itemHTML(p) {
           ${(p.variantes || []).map(filaVarianteHTML).join("")}
         </div>
         <button class="btn-texto btn-agregar-fila" type="button" data-accion="agregar-fila">+ Agregar talla o color</button>
+        <p class="pedido__ayuda">Aquí se corrige un número mal puesto. Si llegó mercadería, usa «Ingreso de mercadería».</p>
 
         <!-- Dar de baja: prendas que salen sin venderse (dañada, perdida, regalo). Cuenta como pérdida -->
-        ${esAdmin() && (p.variantes || []).some((v) => Number(v.stock) > 0) ? `
+        ${(p.variantes || []).some((v) => Number(v.stock) > 0) ? `
         <details class="baja">
           <summary>➖ Dar de baja (dañada, perdida, regalo…)</summary>
           <div class="baja__caja">
@@ -686,6 +994,44 @@ function itemHTML(p) {
         </div>
         <p class="guardado"></p>
       </form>
+    </details>`;
+}
+
+// La prenda en el panel de la vendedora: SOLO para mirar (sin formulario no hay
+// nada que guardar). El Apps Script tampoco le acepta cambios de productos.
+function itemSoloVerHTML(p) {
+  const fotos = [p.foto_url, ...String(p.fotos || "").split(",")].map((u) => String(u || "").trim()).filter((u) => u);
+  const enPromo = promoDePrenda(p.id, promosDeHoy());
+  const especial = !enPromo && p.precio_oferta !== "" && Number(p.precio_oferta) < Number(p.precio);
+  const tipo = { preventa: "Preventa", liquidacion: "Liquidación" }[p.tipo_oferta] || "Oferta";
+  const seVe = p.visible && !enCategoriaApagada(p);
+  return `
+    <details class="item ${p.visible ? "" : "item--oculto"}">
+      <summary>
+        <span class="item__foto" ${fotos.length ? `style="background-image:url('${esc(fotito(sinColor(fotos[0]), 96))}')"` : ""}></span>
+        <span class="item__texto">
+          <p class="item__nombre">${esc(p.nombre)}</p>
+          <p class="item__datos">${resumen(p)}</p>
+        </span>
+      </summary>
+      <div class="editar ver-prenda" data-id="${esc(p.id)}">
+        ${fotos.length ? `<div class="ver-prenda__fotos">${fotos.map((u) => `
+          <button type="button" class="linea-foto__img linea-foto__img--grande" data-foto-grande="${esc(sinColor(u))}" data-foto-texto="${esc([p.nombre, colorDeFoto(u)].filter((x) => x).join(" · "))}" style="background-image:url('${esc(fotito(sinColor(u), 224))}')" aria-label="Ver grande la foto de ${esc(p.nombre)}"></button>`).join("")}</div>` : ""}
+        <p class="ver-prenda__precio"><b>S/ ${Number(especial ? p.precio_oferta : p.precio).toFixed(2)}</b>${especial ? ` <s>S/ ${Number(p.precio).toFixed(2)}</s> ${tipo}${p.oferta_hasta ? ` hasta el ${diaCorto(p.oferta_hasta)}` : ""}` : ""}${enPromo ? ` · Promo «${esc(enPromo.nombre)}»` : ""}</p>
+        <p class="pedido__ayuda">${esc(p.categoria)} · ${seVe ? "Se ve en el catálogo" : "No se ve en el catálogo"}</p>
+        <p class="subtitulo">Tallas, colores y stock</p>
+        <ul class="boleta">
+          ${(p.variantes || []).map((v) => {
+            const hay = Number(v.stock) || 0;
+            return `<li class="${hay > 0 ? "" : "ver-prenda__agotada"}"><span>${esc(String(v.talla))}${v.color ? " · " + esc(String(v.color)) : ""}</span><b>${hay > 0 ? hay : "Agotado"}</b></li>`;
+          }).join("") || "<li><span>Sin tallas todavía</span></li>"}
+        </ul>
+        <div class="botones">
+          <button class="btn-secundario btn-cerrar" type="button" data-accion="cerrar">Cerrar</button>
+          <button class="btn-secundario btn-icono" type="button" data-accion="compartir" aria-label="Compartir" title="Compartir el link de esta prenda">${ico("compartir")}</button>
+        </div>
+        <p class="guardado"></p>
+      </div>
     </details>`;
 }
 
@@ -749,17 +1095,22 @@ const coloresDe = (p) => sinRepetir((p.variantes || []).map((v) => String(v.colo
   });
 });
 
+// " · Preventa hasta el 31 dic" (si está en una promo no, porque ahí manda la promo)
+function marcaPreventa(p) {
+  return p.tipo_oferta === "preventa" && p.precio_oferta !== "" && !promoDePrenda(p.id, promosDeHoy())
+    ? ` · Preventa S/ ${Number(p.precio_oferta).toFixed(2)} hasta el ${diaCorto(p.oferta_hasta)}` : "";
+}
 // La línea gris de cada producto: id · precio · stock · OCULTO
 function resumen(p) {
   const apagada = enCategoriaApagada(p);
-  return `${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${stockDe(p)} en stock${p.visible ? "" : " · OCULTO"}${apagada ? " · CATEGORÍA OCULTA" : ""}`;
+  return `${p.id} · S/ ${Number(p.precio).toFixed(2)} · ${!esAdmin() && stockDe(p) === 0 ? "AGOTADO" : `${stockDe(p)} en stock`}${p.visible ? "" : " · OCULTO"}${apagada ? " · CATEGORÍA OCULTA" : ""}${marcaPreventa(p)}${marcaPromo(p.id)}`;
 }
 
 // ===== 5b. Botoncitos dentro de cada producto (un solo "portero") =====
 document.getElementById("lista").addEventListener("click", async (evento) => {
   const boton = evento.target.closest("[data-accion]");
   if (!boton) return;
-  const form = boton.closest("form");
+  const form = boton.closest("form, .ver-prenda");    // .ver-prenda = la tarjeta de solo mirar
   const accion = boton.dataset.accion;
   // Dar de baja: va directo a la hoja (no espera al botón Guardar)
   if (accion === "baja") {
@@ -812,7 +1163,7 @@ document.getElementById("lista").addEventListener("click", async (evento) => {
   if (accion === "compartir") {
     // El link directo al producto en el catálogo: ...index.html?p=ZA01
     const link = new URL(`index.html?p=${form.dataset.id}`, location.href).href;
-    const nombre = form.elements.nombre.value;
+    const nombre = productos.find((x) => x.id === form.dataset.id).nombre;
     if (navigator.share) {
       // En el celular abre el menú de compartir del teléfono (WhatsApp, Instagram…)
       navigator.share({ title: nombre, text: `Mira ${nombre} en ${CONFIG.nombre} 👗`, url: link }).catch(() => {});
@@ -844,15 +1195,18 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     precio_oferta: oferta === "" ? "" : Number(oferta),
     // Sin precio oferta no hay rebaja: el tipo vuelve a "Oferta" (vacío)
     tipo_oferta: oferta === "" ? "" : (f.tipo_oferta ? f.tipo_oferta.value : ""),
+    oferta_hasta: oferta === "" ? "" : f.oferta_hasta.value,
     visible: f.visible.checked,
     destacado: f.destacado.checked,
   };
-  // Costo: si la cajita no está (ayudante con costo ya puesto), no se manda
-  if (f.costo) cambios.costo = f.costo.value === "" ? "" : Number(f.costo.value);
-  // El ayudante no cambia precios: ni los mandamos (y el Apps Script igual los ignora)
-  if (!esAdmin()) { delete cambios.precio; delete cambios.precio_oferta; delete cambios.tipo_oferta; }
+  cambios.costo = f.costo.value === "" ? "" : Number(f.costo.value);
   // Las filas de tallas/colores → lista de variantes
-  const variantes = leerVariantes(form);
+  // Si no tocó tallas ni stock, tampoco se mandan: así cambiar una descripción no pisa
+  // con un número viejo lo que se vendió mientras el panel estaba abierto.
+  const comoTexto = (lista) => JSON.stringify(lista.map((v) => [String(v.talla), String(v.color || ""), Number(v.stock) || 0]));
+  const enPantalla = leerVariantes(form);
+  const deAntes = (productos.find((x) => x.id === id) || {}).variantes || [];
+  const variantes = comoTexto(enPantalla) !== comoTexto(deAntes) ? enPantalla : null;
   // Fotos extra que siguen en pantalla (las que no se quitaron con ✕), cada una con su color
   const fotosQueQuedan = [...form.querySelectorAll(".foto-mini[data-url]")]
     .map((el) => conColor(el.dataset.url, el.closest(".foto-celda").querySelector(".foto-color").value));
@@ -869,8 +1223,11 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
     boton.disabled = false;
   };
   if (cambios.precio_oferta !== "" && cambios.precio_oferta >= cambios.precio) {
-    return error("La oferta debe ser menor que el precio.");
+    return error("El precio especial debe ser menor que el precio.");
   }
+  if (oferta === "" && f.tipo_oferta.value === "preventa") return error("Escribe el precio especial de la preventa.");
+  if (cambios.tipo_oferta === "preventa" && !cambios.oferta_hasta) return error("Elige hasta qué día dura la preventa.");
+  if (cambios.oferta_hasta && cambios.oferta_hasta < diaPeru()) return error("La fecha de fin del precio especial ya pasó.");
 
   // 6c. Subimos las fotos nuevas (si eligió alguna)
   boton.disabled = true;
@@ -894,13 +1251,13 @@ document.getElementById("lista").addEventListener("submit", async (evento) => {
 
   // 6d. Mandamos el sobre. reemplazarVariantes: la hoja queda IGUAL a la lista de la pantalla
   mensaje.textContent = "Guardando…";
-  const r = await enviar({ accion: "guardarProducto", id, producto: cambios, variantes, reemplazarVariantes: true });
+  const r = await enviar({ accion: "guardarProducto", id, producto: cambios, ...(variantes ? { variantes, reemplazarVariantes: true } : {}) });
   boton.disabled = false;
 
   if (r.ok) {
     // Actualizamos nuestra copia y volvemos a dibujar ESTE producto (queda abierto)
     const p = productos.find((x) => x.id === id);
-    Object.assign(p, cambios, { variantes });
+    Object.assign(p, cambios, variantes ? { variantes } : {});
     const item = form.closest(".item");
     item.outerHTML = itemHTML(p);
     const nuevo = document.querySelector(`form[data-id="${id}"]`);
@@ -1172,7 +1529,7 @@ document.getElementById("cancelar-agregar").addEventListener("click", () => {
   f.categoria_nueva.hidden = true;
   if (f.categoria_grupo) f.categoria_grupo.hidden = true;
   formAgregar.querySelector(".guardado").textContent = "";
-  document.getElementById("agregar").open = false;
+  document.getElementById("dialogo-agregar").close();
 });
 document.getElementById("cerrar-categorias").addEventListener("click", () => {
   const sucio = document.getElementById("categorias-guardado").textContent.includes("sin guardar");
@@ -1185,7 +1542,7 @@ formAgregar.addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const f = formAgregar.elements;
   const mensaje = formAgregar.querySelector(".guardado");
-  const boton = formAgregar.querySelector("button");
+  const boton = formAgregar.querySelector("button[type=submit]");
   const archivo = f.foto.files[0];
 
   const producto = {
@@ -1225,14 +1582,14 @@ formAgregar.addEventListener("submit", async (evento) => {
   // 2) Subir la foto con el nombre del id
   mensaje.textContent = `Subiendo foto de ${creado.id}…`;
   const subida = await subirFoto(archivo, creado.id);
-  if (!subida.ok) return fallo(`${creado.id} se creó, pero la foto no subió: ${subida.error}. Ábrelo abajo y usa "Agregar foto".`);
+  if (!subida.ok) return fallo(`${creado.id} se creó, pero la foto no subió: ${subida.error}. Cierra esta ventana, búscalo en la lista y ponle la foto ahí.`);
 
   // 2b) Las fotos extra (otros colores / ángulos)
   const urlsExtra = [];
   for (let i = 0; i < extras.length; i++) {
     mensaje.textContent = `Subiendo foto extra ${i + 1} de ${extras.length}…`;
     const otra = await subirFoto(extras[i], `${creado.id}-${Math.random().toString(36).slice(2, 7)}`);
-    if (!otra.ok) return fallo(`${creado.id} se creó, pero una foto extra no subió: ${otra.error}. Ábrelo abajo y agrégala.`);
+    if (!otra.ok) return fallo(`${creado.id} se creó, pero una foto extra no subió: ${otra.error}. Cierra esta ventana, búscalo en la lista y agrégala ahí.`);
     urlsExtra.push(conColor(otra.url, extrasColores[i] || ""));
   }
 
@@ -1250,7 +1607,7 @@ formAgregar.addEventListener("submit", async (evento) => {
   formAgregar.elements.categoria_nueva.hidden = true;
   boton.disabled = false;
   mensaje.className = "guardado guardado--ok";
-  mensaje.textContent = `✓ ${creado.id} agregado. Ya está en el catálogo.`;
+  mensaje.textContent = `✓ ${creado.id} agregado. Ya está en el catálogo. Puedes seguir con otro o cerrar.`;
   pagina = Math.ceil(productos.length / POR_PAGINA);   // el nuevo quedó al final: vamos a la última página
   dibujarLista();
 
@@ -1260,6 +1617,160 @@ formAgregar.addEventListener("submit", async (evento) => {
     mensaje.textContent = texto || "Algo falló. Intenta de nuevo.";
     if (creado && creado.ok) abrirPanel();   // recarga la lista por si quedó a medias
   }
+});
+
+// =====================================================================
+// ===== INGRESO DE MERCADERÍA (solo administradora) =====
+// Manzanita: el cuaderno de la puerta del almacén. Se busca la prenda, se anota
+// cuántas LLEGARON de cada talla y color, y el Apps Script las suma al stock.
+// Cada ingreso queda en la pestaña "Ingresos" de la hoja.
+// =====================================================================
+const dialogoIngreso = document.getElementById("dialogo-ingreso");
+const dialogoAgregar = document.getElementById("dialogo-agregar");
+const formIngreso = document.getElementById("form-ingreso");
+let ingreso = null;                       // { id, producto } mientras se escribe
+
+function filaIngresoHTML(v) {
+  return v
+    ? `<label class="ingreso-fila"><span>${esc(String(v.talla))}${v.color ? " · " + esc(String(v.color)) : ""} <small>hay ${Number(v.stock) || 0}</small></span>
+        <input class="i-cantidad" data-talla="${esc(String(v.talla))}" data-color="${esc(String(v.color || ""))}" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="0"></label>`
+    : `<div class="variante ingreso-otra">
+        <input class="i-talla" type="text" placeholder="Talla (vacío = Única)" aria-label="Talla">
+        <input class="i-color" type="text" placeholder="Color" aria-label="Color">
+        <input class="i-cantidad" type="number" min="0" max="1000" step="1" inputmode="numeric" placeholder="0" aria-label="Cuántas llegaron">
+        <button type="button" class="variante__quitar" data-ingreso-quitar aria-label="Quitar">✕</button>
+      </div>`;
+}
+function avisoIngreso(donde, texto, tipo = "") {
+  const m = document.getElementById(donde);
+  m.className = `guardado ${tipo ? `guardado--${tipo}` : ""}`;
+  m.textContent = texto;
+}
+function dibujarListaIngreso() {
+  const buscado = limpiar(document.getElementById("ingreso-buscar").value.trim());
+  // Aquí salen TODAS, también las agotadas y las ocultas: justo esas se reponen
+  const lista = productos.filter((p) => limpiar(`${p.nombre} ${p.id} ${p.categoria}`).includes(buscado)).slice(0, 30);
+  document.getElementById("ingreso-lista").innerHTML = lista.map((p) => `
+    <button type="button" class="elegir__item" data-ingreso-id="${esc(p.id)}">
+      <span class="linea-foto__img" ${p.foto_url ? `style="background-image:url('${fotito(p.foto_url, 112)}')"` : ""}>${p.foto_url ? "" : ico("camara")}</span>
+      <span class="elegir__texto"><b>${esc(p.nombre)}</b><small>${esc(p.id)} · ${stockDe(p)} en stock${p.visible ? "" : " · OCULTO"}</small></span>
+    </button>`).join("") || `<p class="contador">No hay prendas que coincidan. Si es nueva, toca «Es un producto nuevo».</p>`;
+}
+function volverAlInicioIngreso() {
+  ingreso = null;
+  formIngreso.hidden = true;
+  document.getElementById("ingreso-inicio").hidden = false;
+  document.getElementById("ingreso-historial").open = false;
+  document.getElementById("ingreso-buscar").value = "";
+  dibujarListaIngreso();
+  dialogoIngreso.scrollTop = 0;
+}
+const ingresoEscrito = () => ingreso && [...formIngreso.querySelectorAll("input")].some((i) => i.value.trim() !== "");
+const dejarIngreso = () => !ingresoEscrito() || confirm("¿Descartar este ingreso? No se guardó.");
+function cerrarIngreso() {
+  if (dejarIngreso()) { ingreso = null; dialogoIngreso.close(); }
+}
+
+document.getElementById("abrir-ingreso").addEventListener("click", () => {
+  if (!puedoSeguir()) return;              // al registrar se redibuja la lista de atrás
+  avisoIngreso("ingreso-guardado", "");
+  volverAlInicioIngreso();
+  dialogoIngreso.showModal();
+});
+document.getElementById("ingreso-cerrar").addEventListener("click", cerrarIngreso);
+dialogoIngreso.addEventListener("cancel", (evento) => { evento.preventDefault(); cerrarIngreso(); });
+// (tocar fuera no la cierra: así no se pierde lo escrito)
+document.getElementById("ingreso-buscar").addEventListener("input", dibujarListaIngreso);
+document.getElementById("ingreso-volver").addEventListener("click", () => { if (dejarIngreso()) volverAlInicioIngreso(); });
+
+// Producto nuevo: su propia ventana (el formulario de siempre)
+document.getElementById("ingreso-nuevo").addEventListener("click", () => {
+  dialogoIngreso.close();
+  formAgregar.querySelector(".guardado").textContent = "";
+  dialogoAgregar.showModal();
+  dialogoAgregar.scrollTop = 0;
+});
+const cancelarAgregar = () => document.getElementById("cancelar-agregar").click();       // pregunta si hay algo escrito
+document.getElementById("agregar-cerrar").addEventListener("click", cancelarAgregar);
+dialogoAgregar.addEventListener("cancel", (evento) => {
+  if (evento.target !== dialogoAgregar) return;         // "cancel" también sale al cerrar el cuadro de elegir foto
+  evento.preventDefault();
+  cancelarAgregar();
+});
+
+// Eligió la prenda → sus tallas y colores
+document.getElementById("ingreso-lista").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-ingreso-id]");
+  if (!boton) return;
+  const p = productos.find((x) => x.id === boton.dataset.ingresoId);
+  // El código evita que se sume dos veces si se corta el internet y se vuelve a mandar
+  ingreso = { id: `I-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase(), producto: p };
+  formIngreso.reset();
+  document.getElementById("ingreso-prenda").innerHTML = `<b>${esc(p.nombre)}</b> · ${esc(p.id)}`;
+  document.getElementById("ingreso-filas").innerHTML = (p.variantes || []).map((v) => filaIngresoHTML(v)).join("") || filaIngresoHTML();
+  formIngreso.elements.costo.placeholder = p.costo === "" || p.costo === undefined ? "Sin costo" : Number(p.costo).toFixed(2);
+  avisoIngreso("ingreso-error", "");
+  document.getElementById("ingreso-inicio").hidden = true;
+  formIngreso.hidden = false;
+  dialogoIngreso.scrollTop = 0;
+});
+document.getElementById("ingreso-mas").addEventListener("click", () => {
+  document.getElementById("ingreso-filas").insertAdjacentHTML("beforeend", filaIngresoHTML());
+  document.querySelector("#ingreso-filas .ingreso-otra:last-child .i-talla").focus();
+});
+document.getElementById("ingreso-filas").addEventListener("click", (evento) => {
+  if (evento.target.closest("[data-ingreso-quitar]")) evento.target.closest(".ingreso-otra").remove();
+});
+
+formIngreso.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const error = (texto) => avisoIngreso("ingreso-error", texto, "error");
+  const items = [];
+  let incompleta = false;
+  formIngreso.querySelectorAll(".i-cantidad").forEach((c) => {
+    const otra = c.closest(".ingreso-otra");
+    const talla = otra ? otra.querySelector(".i-talla").value.trim() : c.dataset.talla;
+    const color = otra ? otra.querySelector(".i-color").value.trim() : c.dataset.color;
+    const cantidad = Number(c.value || 0);
+    if (cantidad > 0 && otra && !talla && !color) incompleta = true;
+    if (!cantidad && otra && (talla || color)) incompleta = true;
+    if (cantidad > 0) items.push({ talla: talla || "Única", color, cantidad });
+  });
+  if (incompleta) return error("Completa la talla o color que agregaste (y cuántas llegaron), o quítala con ✕.");
+  if (!items.length) return error("Escribe cuántas llegaron en al menos una talla.");
+
+  const boton = formIngreso.querySelector("button[type=submit]");
+  const { id, producto } = ingreso;
+  const costo = formIngreso.elements.costo.value;
+  boton.disabled = true;
+  avisoIngreso("ingreso-error", "Registrando…");
+  const r = await enviar({ accion: "ingresarMercaderia",
+    ingreso: { ingreso_id: id, producto_id: producto.id, items, costo: costo === "" ? "" : Number(costo), nota: formIngreso.elements.nota.value.trim() } });
+  boton.disabled = false;
+  if (!r.ok) {
+    return error(r.error === "Acción desconocida"
+      ? "Falta pegar el Codigo.gs nuevo en Apps Script y publicar una Nueva versión."
+      : r.error || "No se pudo registrar.");
+  }
+  const p = productos.find((x) => x.id === producto.id);
+  if (p) { p.variantes = r.variantes; if (costo !== "") p.costo = Number(costo); }
+  dibujarLista();
+  dibujarPromos();
+  const total = items.reduce((s, i) => s + i.cantidad, 0);
+  volverAlInicioIngreso();
+  avisoIngreso("ingreso-guardado", `✓ ${producto.nombre}: ${total === 1 ? "entró 1 prenda" : `entraron ${total} prendas`}. Ahora hay ${stockDe({ variantes: r.variantes })} en stock.`, "ok");
+});
+
+// "Últimos ingresos": se pide recién cuando lo abren
+document.getElementById("ingreso-historial").addEventListener("toggle", async (evento) => {
+  if (!evento.target.open) return;
+  const ul = document.getElementById("ingreso-ultimos");
+  ul.innerHTML = `<li><span>Cargando…</span></li>`;
+  const r = await enviar({ accion: "listarIngresos" });
+  ul.innerHTML = !r.ok ? `<li><span>No se pudieron leer.</span></li>`
+    : r.ingresos.map((x) => `<li><span>${esc(x.producto)} · ${esc(x.talla)}${x.color ? " · " + esc(x.color) : ""}
+        <small class="caja__detalle">${diaCorto(diaPeru(x.fecha))} · ${esc(x.tipo)}${x.nota ? " · " + esc(x.nota) : ""}</small></span><b>+${Number(x.cantidad)}</b></li>`).join("")
+      || `<li><span>Todavía no hay ingresos.</span></li>`;
 });
 
 // ===== Subir una foto a Cloudinary (la usan "Agregar" y "Cambiar foto") =====
@@ -1344,14 +1855,18 @@ window.addEventListener("appinstalled", () => {
 // Receta: las dos "hojas del cuaderno" ya están en el HTML; solo
 // escondemos una y mostramos la otra (hidden = true / false).
 // =====================================================================
+function mostrarVista(vista) {
+  document.querySelectorAll(".pestana").forEach((b) => b.classList.toggle("pestana--activa", b.dataset.vista === vista));
+  document.getElementById("vista-productos").hidden = vista !== "productos";
+  document.getElementById("vista-pedidos").hidden = vista !== "pedidos";
+  document.getElementById("vista-ventas").hidden = vista !== "ventas";
+  document.getElementById("abrir-venta").hidden = vista === "ventas";
+}
 document.querySelector(".pestanas").addEventListener("click", (evento) => {
   const boton = evento.target.closest("[data-vista]");
   if (!boton) return;
   const vista = boton.dataset.vista;
-  document.querySelectorAll(".pestana").forEach((b) => b.classList.toggle("pestana--activa", b === boton));
-  document.getElementById("vista-productos").hidden = vista !== "productos";
-  document.getElementById("vista-pedidos").hidden = vista !== "pedidos";
-  document.getElementById("vista-ventas").hidden = vista !== "ventas";
+  mostrarVista(vista);
   if (vista === "pedidos") cargarPedidos();     // siempre traemos lo último
   if (vista === "ventas") {
     // El ayudante solo ve la Caja de hoy: no necesita (ni puede pedir) las bajas
@@ -1482,7 +1997,7 @@ function dibujarPedidos() {
 
   // 4. La lista: dos coladores (estado y buscador) y la fotocopiadora
   const buscado = limpiar(document.getElementById("buscador-pedidos").value.trim());
-  const lista = pedidos
+  const lista = pedidoDelLink ? pedidos.filter((p) => p.pedido_id === pedidoDelLink) : pedidos
     // En "Todos", un cancelado se ve solo el día que se canceló; al día siguiente
     // se va de la lista (sigue en la hoja y en el chip "Cancelado", como historial)
     .filter((p) => estadoElegido === "Todos" ? !canceladoDeOtroDia(p) : p.estado === estadoElegido)
@@ -1491,13 +2006,61 @@ function dibujarPedidos() {
   document.getElementById("estado-pedidos").textContent = pedidos.length
     ? `${lista.length} pedido${lista.length === 1 ? "" : "s"} · toca uno para atenderlo`
     : "Todavía no hay pedidos. Aparecen aquí cuando una clienta toca \"Pedir por WhatsApp\".";
+  if (pedidoDelLink) {
+    document.getElementById("estado-pedidos").innerHTML = `${lista.length ? `Pedido ${esc(pedidoDelLink)}`
+      : `No encontramos el pedido ${esc(pedidoDelLink)}. Si lo acaban de enviar, toca «Actualizar pedidos» en un momento`} · <button type="button" id="ver-todos-pedidos" class="enlace-btn">Ver todos los pedidos</button>`;
+  }
   document.getElementById("lista-pedidos").innerHTML = lista.map(pedidoHTML).join("");
+  if (pedidoDelLink && lista.length) document.querySelector("#lista-pedidos .pedido").open = true;
 }
 
 // Miniatura cuadrada de Cloudinary (la misma receta que en la lista de productos)
 function fotito(url, lado) {
   return String(url).trim().replace("/upload/", `/upload/f_auto,q_auto,c_fill,w_${lado},h_${lado}/`);
 }
+
+// La foto del color que pidió la clienta (el color va pegado al link: ...jpg#Negro).
+// Si ese color no tiene foto propia, la principal.
+function fotoDelColor(prod, color) {
+  const fotos = [prod.foto_url, ...String(prod.fotos || "").split(",")].map((u) => String(u || "").trim()).filter((u) => u);
+  return sinColor(fotos.find((u) => color && colorDeFoto(u) === String(color).trim()) || fotos[0] || "");
+}
+
+// Foto en grande, sin salir del pedido
+const dialogoFoto = document.getElementById("dialogo-foto");
+function abrirFotoGrande(evento) {
+  const boton = evento.target.closest("[data-foto-grande]");
+  if (!boton) return;
+  const img = document.getElementById("foto-grande");
+  img.src = boton.dataset.fotoGrande.replace("/upload/", "/upload/f_auto,q_auto,c_limit,w_1000,h_1000/");
+  img.alt = document.getElementById("foto-texto-grande").textContent = boton.dataset.fotoTexto;
+  dialogoFoto.showModal();
+}
+["lista-pedidos", "lista"].forEach((donde) => document.getElementById(donde).addEventListener("click", abrirFotoGrande));
+dialogoFoto.addEventListener("click", () => dialogoFoto.close());       // un toque en cualquier lado la cierra
+dialogoFoto.addEventListener("close", () => document.getElementById("foto-grande").removeAttribute("src"));
+
+// ===== LINK DEL WHATSAPP: panel.html?pedido=S-K3J9Q =====
+// La vendedora toca el link del mensaje y cae directo en ESE pedido, abierto y con sus fotos.
+async function abrirPedidoDelLink() {
+  await cargarPedidos();
+  // Recién enviado puede tardar unos segundos en anotarse en la hoja: probamos 3 veces más
+  for (let n = 0; n < 3 && pedidoDelLink && !pedidos.some((p) => p.pedido_id === pedidoDelLink); n++) {
+    document.getElementById("estado-pedidos").textContent = `Buscando el pedido ${pedidoDelLink}…`;
+    await new Promise((listo) => setTimeout(listo, 3000));
+    if (pedidoDelLink) await cargarPedidos();
+  }
+}
+function soltarPedidoDelLink() {
+  if (!pedidoDelLink) return;
+  pedidoDelLink = "";
+  history.replaceState(null, "", location.pathname);      // si recarga, ya no vuelve a ese pedido
+}
+document.getElementById("estado-pedidos").addEventListener("click", (evento) => {
+  if (evento.target.id !== "ver-todos-pedidos" || !puedoSeguir()) return;
+  soltarPedidoDelLink();
+  dibujarPedidos();
+});
 
 function pedidoHTML(p) {
   const fecha = new Date(p.fecha).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -1521,17 +2084,21 @@ function pedidoHTML(p) {
   const titulo = p.lineas.length === 1 && prendas === 1
     ? `${esc(l0.producto)} · ${esc(l0.talla)}${l0.color ? " · " + esc(l0.color) : ""}`
     : `${ico("carrito")} ${prendas} prendas`;
+  // Si entró en una promo, cuánto se ahorró (lo que costaban sueltas − lo que paga)
+  const ahorroPromo = p.lineas.filter((l) => l.promo_id)
+    .reduce((s, l) => s + (Number(l.precio_antes) - Number(l.precio)) * l.cantidad, 0);
   // La "boleta": una línea por prenda
   //    con la FOTITO de cada prenda: la vendedora la reconoce de un vistazo
-  //    (tocarla abre la ficha del catálogo con la foto grande)
+  //    (es la del color que pidió; al tocarla se ve grande)
   const boleta = p.lineas.map((l) => {
     const prod = productos.find((x) => x.id === l.producto_id);
-    const foto = prod && prod.foto_url ? fotito(prod.foto_url, 112) : "";
+    const url = prod ? fotoDelColor(prod, l.color) : "";
     return `
     <li class="linea-foto">
-        <a class="linea-foto__img" href="index.html?p=${encodeURIComponent(l.producto_id)}" target="_blank" rel="noopener"
-           ${foto ? `style="background-image:url('${foto}')"` : ""} title="Ver la prenda en el catálogo">${foto ? "" : ico("camara")}</a>
-        <span>${l.cantidad} × ${esc(l.producto)} · ${esc(l.talla)}${l.color ? " · " + esc(l.color) : ""}</span>
+        <button type="button" class="linea-foto__img linea-foto__img--grande" ${url
+          ? `data-foto-grande="${esc(url)}" data-foto-texto="${esc([l.producto, l.talla, l.color].filter((x) => x).join(" · "))}" style="background-image:url('${esc(fotito(url, 224))}')" aria-label="Ver grande la foto de ${esc(l.producto)}"`
+          : `disabled aria-label="Sin foto"`}>${url ? "" : ico("camara")}</button>
+        <span>${l.cantidad} × ${esc(l.producto)} · ${esc(l.talla)}${l.color ? " · " + esc(l.color) : ""}${l.promo ? `<small class="promo-mini">${esc(l.promo)}</small>` : ""}</span>
         <b>S/ ${(Number(l.precio || 0) * l.cantidad).toFixed(2)}</b></li>`;
   }).join("");
 
@@ -1550,6 +2117,7 @@ function pedidoHTML(p) {
         <!-- Editor de prendas: aparece al tocar "Cambiar prendas" (y esconde la boleta) -->
         <div class="prendas-editor" hidden></div>
         <ul class="boleta">${boleta}
+          ${ahorroPromo > 0.001 ? `<li class="texto-gana"><span>Ahorro por la promo (ya descontado)</span><b>S/ ${ahorroPromo.toFixed(2)}</b></li>` : ""}
           <li class="boleta__total"><span>Total</span><b>S/ ${p.total.toFixed(2)}</b></li>
           ${esSeparado ? `
           <li><span>Adelanto</span><b>− S/ ${sep.adelanto.toFixed(2)}</b></li>
@@ -1598,9 +2166,10 @@ document.getElementById("estados").addEventListener("click", (evento) => {
   const chip = evento.target.closest("[data-estado]");
   if (!chip || !puedoSeguir()) return;
   estadoElegido = chip.dataset.estado;
+  soltarPedidoDelLink();
   dibujarPedidos();
 });
-document.getElementById("buscador-pedidos").addEventListener("input", dibujarPedidos);
+document.getElementById("buscador-pedidos").addEventListener("input", () => { soltarPedidoDelLink(); dibujarPedidos(); });
 document.getElementById("recargar-pedidos").addEventListener("click", () => {
   if (puedoSeguir()) cargarPedidos();
 });
@@ -1657,6 +2226,7 @@ function refrescarProductos() {
     lista.forEach((n) => { n.costo = (productos.find((v) => v.id === n.id) || {}).costo ?? ""; });
     productos = lista;
     dibujarLista();
+    dibujarPromos();                      // el aviso de "no alcanza para 3" depende del stock
   });
 }
 
@@ -1715,9 +2285,16 @@ function gananciaTexto(p) {
   const gana = venta - Number(p.costo);
   if (!(venta > 0)) return "";
   // Liquidación: vender por debajo del costo es pérdida (a veces conviene, pero que se vea)
-  if (gana < 0) return `⚠️ Liquidación: pierdes S/ ${Math.abs(gana).toFixed(2)} por prenda, pero recuperas S/ ${venta.toFixed(2)} que estaban guardados en ropa`;
+  if (gana < 0) return `⚠️ Con este precio pierdes S/ ${Math.abs(gana).toFixed(2)} por prenda, pero recuperas S/ ${venta.toFixed(2)} que estaban guardados en ropa`;
   return `Ganas S/ ${gana.toFixed(2)} por prenda (${Math.round((gana / venta) * 100)}%)`;
 }
+
+// Al elegir Preventa se propone una semana (se puede cambiar)
+document.getElementById("lista").addEventListener("change", (evento) => {
+  if (evento.target.name !== "tipo_oferta" || evento.target.value !== "preventa") return;
+  const hasta = evento.target.form.elements.oferta_hasta;
+  if (!hasta.value) hasta.value = diaPeru(Date.now() + 7 * 24 * 60 * 60 * 1000);
+});
 
 // El aviso de ganancia/pérdida se recalcula mientras escribe precio, oferta o costo
 document.getElementById("lista").addEventListener("input", (evento) => {
@@ -2055,8 +2632,11 @@ document.querySelector("#form-venta .select-pago").innerHTML = opcionesPago();
 // ¿Se pueden cambiar sus prendas? (entregado o cancelado: ya no)
 const editable = (p) => p.estado !== "Entregado" && p.estado !== "Cancelado";
 
-// Precio que paga la clienta (el de oferta si hay)
+// Precio que paga la clienta (el de oferta si hay; en promo, el normal: no se junta con la oferta)
 function precioDeVenta(p) {
+  // En "Cambiar prendas" valen las promos de ese pedido; en una venta nueva, las de hoy
+  const queValen = edicion && !dialogoVenta.open ? edicion.vigentes : promosDeHoy();
+  if (promoDePrenda(p.id, queValen)) return Number(p.precio);
   return p.precio_oferta !== "" && p.precio_oferta !== undefined && Number(p.precio_oferta) < Number(p.precio)
     ? Number(p.precio_oferta) : Number(p.precio);
 }
@@ -2093,7 +2673,7 @@ function dibujarOpcionesPrenda() {
     ? lista.map((p) => `
       <button type="button" class="elegir__item" data-elegir-id="${esc(p.id)}">
         <span class="linea-foto__img" ${p.foto_url ? `style="background-image:url('${fotito(p.foto_url, 112)}')"` : ""}>${p.foto_url ? "" : ico("camara")}</span>
-        <span class="elegir__texto"><b>${esc(p.nombre)}</b><small>${esc(p.id)} · S/ ${precioDeVenta(p).toFixed(2)} · ${stockDe(p)} en stock</small></span>
+        <span class="elegir__texto"><b>${esc(p.nombre)}</b><small>${esc(p.id)} · S/ ${precioDeVenta(p).toFixed(2)} · ${stockDe(p)} en stock${marcaPromo(p.id)}</small></span>
       </button>`).join("")
     : `<p class="contador">No hay prendas con stock que coincidan.</p>`;
 }
@@ -2157,8 +2737,8 @@ ventanita.addEventListener("click", (evento) => {
 
 // ----- 2. La lista de prendas editable (− / + / ✕) -----
 // lineas = [{producto_id, producto, talla, color, cantidad, precio}]
-function editorPrendasHTML(lineas, botones, apartadoDe = () => 0) {
-  const total = lineas.reduce((s, l) => s + Number(l.precio || 0) * l.cantidad, 0);
+function editorPrendasHTML(lineas, botones, apartadoDe = () => 0, promosQueValen = promosDeHoy()) {
+  const cuenta = conPromos(lineas, promosQueValen);
   return `
     <ul class="boleta">
       ${lineas.map((l, i) => {
@@ -2179,9 +2759,15 @@ function editorPrendasHTML(lineas, botones, apartadoDe = () => 0) {
           </span>
         </li>`;
       }).join("") || `<li><span class="contador">Todavía no hay prendas. Toca "+ Agregar prenda".</span></li>`}
-      <li class="boleta__total"><span>Total</span><b>S/ ${total.toFixed(2)}</b></li>
+      ${cuenta.promos.filter((x) => x.ahorro > 0).map((x) => `
+      <li class="texto-gana"><span>${esc(x.nombre)}${x.veces > 1 ? ` (${x.veces} veces)` : ""}</span><b>− S/ ${x.ahorro.toFixed(2)}</b></li>`).join("")}
+      <li class="boleta__total"><span>Total</span><b>S/ ${cuenta.total.toFixed(2)}</b></li>
     </ul>
-    <button type="button" class="btn-secundario btn-agregar-prenda" data-ed="agregar">${ico("mas")} Agregar prenda</button>
+    ${cuenta.promos.filter((x) => x.faltan).map((x) => `<p class="pedido__ayuda">Con <b>${x.faltan} prenda${x.faltan === 1 ? "" : "s"} más</b> de «${esc(x.nombre)}» se arma ${x.veces ? "otra vez " : ""}la promo.</p>`).join("")}
+    <div class="botones-prenda">
+      <button type="button" class="btn-secundario btn-agregar-prenda" data-ed="agregar">${ico("mas")} Agregar prenda</button>
+      ${promosQueValen.length ? `<button type="button" class="btn-secundario btn-agregar-prenda" data-ed="armar">${ico("etiqueta")} Armar promo</button>` : ""}
+    </div>
     ${botones || ""}`;
 }
 
@@ -2248,6 +2834,9 @@ function totalesVenta() {
   const subCent = ventaLineas.reduce((s, l) => s + Math.round(l.precio * 100) * l.cantidad, 0);
   const subtotal = subCent / 100;
   const topeSoles = Math.floor(subCent * topeDescuento() / 100) / 100;
+  // Con una prenda en promo no hay descuento (aunque todavía no complete las 3)
+  const promo = conPromos(ventaLineas, promosDeHoy());
+  if (ventaLineas.some((l) => promoDePrenda(l.producto_id, promosDeHoy()))) return { subtotal, porcentaje: 0, soles: 0, total: promo.total, ahorro: 0, topeSoles: 0, hayPromo: true };
   const valor = Math.max(Number(formVenta.elements.descuento.value) || 0, 0);
   let porcentaje = 0, soles = 0, precios;
   if (enSoles()) {
@@ -2264,6 +2853,14 @@ function totalesVenta() {
 function dibujarCobro() {
   const t = totalesVenta();
   const campo = formVenta.elements.descuento;
+  // Con promo se apaga el descuento (y se dice por qué)
+  campo.disabled = formVenta.elements.tipo_descuento.disabled = Boolean(t.hayPromo);
+  if (t.hayPromo) {
+    campo.value = 0;
+    document.getElementById("venta-tope").textContent = "· no se junta con prendas en promo";
+    document.getElementById("venta-cobro").innerHTML = "";
+    return;
+  }
   if (enSoles()) {
     document.getElementById("venta-tope").textContent = ventaLineas.length ? `· máximo S/ ${t.topeSoles.toFixed(2)} (${topeDescuento()}%)` : `· máximo ${topeDescuento()}%`;
     campo.max = t.topeSoles; campo.step = "0.1";
@@ -2281,8 +2878,13 @@ function dibujarCobro() {
 // La ventana de venta: se abre ENCIMA, como el detalle del catálogo
 const dialogoVenta = document.getElementById("dialogo-venta");
 document.getElementById("abrir-venta").addEventListener("click", () => {
+  if (!puedoSeguir()) return;              // al registrar se redibujan las listas de atrás
   dibujarVenta();
   dialogoVenta.showModal();
+  // Por si la dueña creó o pausó una promo hace un rato. Solo redibujamos si algo cambió:
+  // si no, la lista "parpadea" y se puede perder un toque en "Agregar prenda"
+  const antes = JSON.stringify(promosPanel);
+  cargarPromos().then(() => { if (JSON.stringify(promosPanel) !== antes) ponerPreciosVenta(); });
 });
 function cerrarVenta() {
   if (ventaLineas.length && !confirm("¿Cerrar esta venta? Se borra lo que elegiste.")) return;
@@ -2291,16 +2893,27 @@ function cerrarVenta() {
 }
 document.getElementById("venta-cerrar").addEventListener("click", cerrarVenta);
 dialogoVenta.addEventListener("cancel", (evento) => { evento.preventDefault(); cerrarVenta(); });   // tecla Esc
-dialogoVenta.addEventListener("click", (evento) => { if (evento.target === dialogoVenta) cerrarVenta(); });   // tocó fuera
+// Tocar fuera NO la cierra: un doble clic, o soltar el mouse afuera al marcar un texto, borraba la venta
 dibujarVenta();
 
-async function accionEditor(evento, lineas, redibujar, apartadoDe = () => 0) {
+async function accionEditor(evento, lineas, redibujar, apartadoDe = () => 0, promosQueValen = promosDeHoy()) {
   const boton = evento.target.closest("[data-ed]");
   if (!boton) return false;
   const accion = boton.dataset.ed;
   if (accion === "agregar") {
     const nueva = await elegirPrenda();
     if (nueva) sumarLinea(lineas, nueva);
+  } else if (accion === "armar") {
+    // La misma ventana del catálogo: 3 huecos y todas las prendas de la promo
+    const lista = await abrirArmador({
+      promos: promosQueValen, productos, yaTiene: lineas, apartado: apartadoDe,
+      foto: (url) => fotito(url, 240), boton: "Agregar a la venta",
+    });
+    if (!lista) return true;
+    lista.items.forEach((i) => {
+      const p = productos.find((x) => x.id === i.producto_id);
+      sumarLinea(lineas, { ...i, producto: p.nombre, precio: Number(p.precio) });
+    });
   } else if (["menos", "mas", "quitar"].includes(accion)) {
     const i = Number(boton.closest("[data-i]").dataset.i);
     const l = lineas[i];
@@ -2363,21 +2976,41 @@ formVenta.addEventListener("submit", async (evento) => {
     accion: "crearVenta",
     items: ventaLineas.map(({ producto_id, talla, color, cantidad }) => ({ producto_id, talla, color, cantidad })),
     metodo_pago: f.metodo_pago.value, estado: f.estado.value, descuento: porcentaje, descuento_soles: soles,
+    total_esperado: Number(total.toFixed(2)),      // si la hoja calcula otro total, no se registra
     adelanto: Number(f.adelanto.value || 0), fecha_limite: f.fecha_limite.value,
     cliente: f.cliente.value.trim(), celular: f.celular.value.trim(), notas: f.notas.value.trim(),
   });
   boton.disabled = false;
-  if (!r.ok) return error(r.error || "No se pudo registrar.");
+  if (!r.ok) {
+    if (String(r.error).includes("El total cambió")) await ponerAlDiaVenta();
+    return error(r.error || "No se pudo registrar.");
+  }
   limpiarVenta();
   dialogoVenta.close();
+  soltarPedidoDelLink();
+  mostrarVista("pedidos");                 // si vendió desde Productos, que vea su venta anotada
   await Promise.all([cargarPedidos(), refrescarProductos()]);
   // El aviso va en la lista de pedidos, que es lo que queda a la vista
   const aviso = document.getElementById("estado-pedidos");
   aviso.innerHTML = `<b class="texto-gana">✓ Venta ${esc(r.pedido_id)} registrada (S/ ${total.toFixed(2)}). El stock ya bajó.</b>`;
 });
 
+// Alguien cambió un precio o una promo mientras se armaba la venta: traemos lo
+// nuevo y volvemos a poner el precio de cada prenda
+async function ponerAlDiaVenta() {
+  await Promise.all([refrescarProductos(), cargarPromos()]).catch(() => {});
+  ponerPreciosVenta();
+}
+function ponerPreciosVenta() {
+  ventaLineas.forEach((l) => {
+    const p = productos.find((x) => x.id === l.producto_id);
+    if (p) l.precio = precioDeVenta(p);
+  });
+  dibujarVenta();
+}
+
 // ----- 3b. CAMBIAR PRENDAS DE UN PEDIDO -----
-let edicion = null;    // { pedido_id, lineas, apartadas }
+let edicion = null;    // { pedido_id, lineas, apartadas, vigentes, promos }
 
 function dibujarEdicion(form) {
   const apartadoDe = (l) => edicion.apartadas[`${l.producto_id}|${l.talla}|${l.color}`] || 0;
@@ -2386,7 +3019,7 @@ function dibujarEdicion(form) {
       <button type="button" class="btn-principal" data-ed="guardar">Guardar prendas</button>
       <button type="button" class="btn-secundario" data-ed="cancelar">Cancelar</button>
     </div>
-    <p class="pedido__ayuda">Si el pedido ya estaba Separado o Pagado, las prendas que quites vuelven al stock y las nuevas salen.</p>`, apartadoDe);
+    <p class="pedido__ayuda">Si el pedido ya estaba Separado o Pagado, las prendas que quites vuelven al stock y las nuevas salen.</p>`, apartadoDe, edicion.promos);
 }
 
 // Cambió la talla/color de una línea: la cantidad no puede pasar del stock de la nueva talla
@@ -2430,11 +3063,12 @@ document.getElementById("lista-pedidos").addEventListener("click", async (evento
         apartadas[k] = (apartadas[k] || 0) + l.cantidad;
       }
     });
-    edicion = {
-      pedido_id: p.pedido_id, apartadas,
-      lineas: p.lineas.map((l) => ({ producto_id: l.producto_id, producto: l.producto, talla: String(l.talla),
-        color: String(l.color || ""), cantidad: l.cantidad, precio: Number(l.precio || 0) })),
-    };
+    edicion = { pedido_id: p.pedido_id, apartadas, lineas: [], vigentes: promosDelPedido(p) };
+    edicion.promos = p.descuento ? [] : edicion.vigentes;      // con descuento no se arman tríos
+    // Con una promo, la misma prenda puede venir en 2 filas (distinto céntimo): sumarLinea las junta.
+    // El precio que usamos es el de la prenda suelta; la promo se vuelve a calcular.
+    p.lineas.forEach((l) => sumarLinea(edicion.lineas, { producto_id: l.producto_id, producto: l.producto, talla: String(l.talla),
+      color: String(l.color || ""), cantidad: l.cantidad, precio: Number((l.promo_id ? l.precio_antes : l.precio) || 0) }));
     editor.hidden = false;
     form.querySelector(":scope > .boleta").hidden = true;
     boton.hidden = true;
@@ -2482,5 +3116,5 @@ document.getElementById("lista-pedidos").addEventListener("click", async (evento
   }
   // − / + / ✕ / agregar
   const apartadoDe = (l) => edicion.apartadas[`${l.producto_id}|${l.talla}|${l.color}`] || 0;
-  await accionEditor(evento, edicion.lineas, () => dibujarEdicion(form), apartadoDe);
+  await accionEditor(evento, edicion.lineas, () => dibujarEdicion(form), apartadoDe, edicion.promos);
 });

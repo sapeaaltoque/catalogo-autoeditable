@@ -5,7 +5,7 @@
 // Regla: "primero internet, si falla, la copia" (network-first).
 // Así la dueña SIEMPRE ve la versión más nueva cuando tiene señal.
 
-const CAJON = "panel-v37";   // si cambias esto, se borra la copia vieja
+const CAJON = "panel-v50";   // si cambias esto, se borra la copia vieja
 
 const ARCHIVOS = [
   "panel.html",
@@ -13,6 +13,8 @@ const ARCHIVOS = [
   "css/panel.css",
   "js/config.js",
   "js/iconos.js",
+  "js/promos.js",
+  "js/armar.js",
   "js/panel.js",
   "img/icono-192.png",
 ];
@@ -43,10 +45,13 @@ self.addEventListener("fetch", (evento) => {
   evento.respondWith(
     fetch(pedido)
       .then((respuesta) => {
-        const copia = respuesta.clone();
-        caches.open(CAJON).then((cajon) => cajon.put(pedido, copia));
+        // (panel.html?pedido=... no se guarda: sería una copia por cada pedido)
+        if (!new URL(pedido.url).searchParams.has("pedido")) {
+          const copia = respuesta.clone();
+          caches.open(CAJON).then((cajon) => cajon.put(pedido, copia));
+        }
         return respuesta;
       })
-      .catch(() => caches.match(pedido))
+      .catch(() => caches.match(pedido).then((c) => c || caches.match(pedido, { ignoreSearch: true })))
   );
 });

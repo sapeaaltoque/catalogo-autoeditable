@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=40"></script>
+    <script src="js/config.js?v=53"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=40: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=53: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=40">
-    <link rel="stylesheet" href="css/panel.css?v=40">
+    <link rel="stylesheet" href="css/estilos.css?v=53">
+    <link rel="stylesheet" href="css/panel.css?v=53">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -56,10 +56,160 @@
             <button class="pestana" type="button" data-vista="ventas"><span data-ico="grafico"></span> Ventas</button>
         </nav>
 
+        <!-- VENTA EN TIENDA: arriba de Productos y de Pedidos, siempre a la mano. Abre una
+             ventana ENCIMA (como el detalle del catálogo): abajo en celular, al centro en PC -->
+        <button id="abrir-venta" class="item item--agregar item--boton" type="button">
+            <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Nueva venta en tienda</span>
+        </button>
+
         <div id="vista-productos">
-        <!-- Agregar producto: otra "cajita" <details> que se abre al tocarla -->
-        <details id="agregar" class="item item--agregar">
-            <summary><span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Agregar producto nuevo</span></summary>
+        <!-- Ingreso de mercadería: solo la administradora mete stock (reponer o producto nuevo) -->
+        <button id="abrir-ingreso" class="item item--agregar item--boton solo-admin" type="button">
+            <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Ingreso de mercadería</span>
+        </button>
+
+        <!-- Categorías y grupos: qué categoría va en qué grupo (Ropa, Calzado...).
+             Se guarda en la pestaña "Categorias" de la hoja y el catálogo la usa -->
+        <details id="caja-categorias" class="item item--agregar solo-admin">
+            <summary><span class="item__mas"><span data-ico="etiqueta"></span></span> <span class="item__nombre">Categorías y grupos</span></summary>
+            <div class="editar categorias">
+                <p class="pedido__ayuda">Así se ven en el catálogo: primero el grupo y al tocarlo, sus categorías. Usa ↑ ↓ para cambiar el orden.</p>
+                <div id="lista-categorias"></div>
+
+                <p class="subtitulo">Agregar categoría</p>
+                <div class="categorias__nueva">
+                    <input id="nueva-categoria" type="text" placeholder="Ej: Aretes" maxlength="40">
+                    <select id="nueva-categoria-grupo"></select>
+                    <input id="nuevo-grupo" type="text" placeholder="Nombre del grupo nuevo (ej: Niñas)" maxlength="40" hidden>
+                    <button id="agregar-categoria" class="btn-secundario" type="button">＋ Agregar</button>
+                </div>
+
+                <div class="botones">
+                    <button id="guardar-categorias" class="btn-principal" type="button">Guardar categorías</button>
+                    <button id="cerrar-categorias" class="btn-secundario" type="button">Cerrar</button>
+                </div>
+                <p id="categorias-guardado" class="guardado"></p>
+            </div>
+        </details>
+
+        <!-- Promociones (3x2 y 3 x monto): se arma la "canasta" y el descuento se aplica solo -->
+        <details id="caja-promos" class="item item--agregar solo-admin">
+            <summary><span class="item__mas"><span data-ico="etiqueta"></span></span> <span class="item__nombre">Promociones (3x2 y 3 x monto)</span> <span id="promos-por-aprobar" class="promo-globo" hidden></span></summary>
+            <div class="editar">
+                <div id="lista-promos"></div>
+                <button id="nueva-promo" class="btn-secundario" type="button">Nueva promo</button>
+                <p id="promo-guardado" class="guardado"></p>
+            </div>
+        </details>
+
+        <!-- Tablero: el resumen de la tienda. Cada tarjetita filtra la lista -->
+        <div id="tablero" class="tablero"></div>
+
+        <input id="buscador-panel" class="buscador" type="search" placeholder="Buscar producto...">
+        <p id="estado" class="contador">Cargando productos…</p>
+        <div id="lista"></div>
+        <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
+        </div>
+
+        <!-- PEDIDOS (mini-CRM): cada vez que una clienta toca "Pedir por WhatsApp" se anota aquí -->
+        <div id="vista-pedidos" hidden>
+            <div id="resumen-pedidos" class="tablero"></div>
+            <div id="estados" class="chips"></div>
+            <input id="buscador-pedidos" class="buscador" type="search" placeholder="Buscar por código, producto o clienta...">
+            <p id="estado-pedidos" class="contador">Cargando pedidos…</p>
+            <div id="lista-pedidos"></div>
+            <button id="recargar-pedidos" class="btn-texto" type="button">↻ Actualizar pedidos</button>
+        </div>
+
+        <!-- VENTAS: cuánto se vendió y cuánto se ganó (sale de los pedidos Pagados y Entregados) -->
+        <div id="vista-ventas" hidden>
+            <div id="periodos" class="chips"></div>
+            <div id="ventas-resumen"></div>
+        </div>
+    </section>
+
+    <!-- Ventana de NUEVA VENTA EN TIENDA -->
+    <!-- Ventanita "Color y tallas de esta foto": sale sola al elegir cada foto en "Agregar producto" -->
+    <dialog id="dialogo-color" class="detalle venta-dialogo">
+        <div class="venta-dialogo__caja">
+            <div class="elegir__cabeza">
+                <h3>¿De qué color es esta foto?</h3>
+                <button type="button" class="elegir__cerrar" id="color-cerrar" aria-label="Cerrar">✕</button>
+            </div>
+            <form id="form-color" class="editar">
+                <div class="color-foto">
+                    <img id="color-foto-img" alt="">
+                    <div class="color-foto__datos">
+                        <label class="campo">Color
+                            <input name="color" type="text" list="lista-colores" maxlength="30" placeholder="Ej: Beige" autocomplete="off">
+                            <datalist id="lista-colores"></datalist>
+                        </label>
+                        <label class="color-foto__unica"><input name="unica" type="checkbox"> Sin talla (cartera, accesorio)</label>
+                    </div>
+                </div>
+                <p class="subtitulo">Tallas y stock de este color</p>
+                <div id="color-tallas" class="variantes"></div>
+                <div class="color-acciones">
+                    <button class="btn-texto" type="button" data-accion="mas-talla">+ Agregar otra talla</button>
+                    <button class="btn-texto" type="button" data-accion="copiar-tallas" hidden></button>
+                </div>
+                <div class="botones">
+                    <button class="btn-principal" type="submit">Listo</button>
+                    <button class="btn-secundario" type="button" data-accion="todos-colores">Es de todos los colores</button>
+                </div>
+                <p class="guardado"></p>
+            </form>
+        </div>
+    </dialog>
+
+    <!-- INGRESO DE MERCADERÍA. Paso 1: ¿ya la vendes o es nueva? Paso 2: cuántas llegaron de cada talla y color -->
+    <dialog id="dialogo-ingreso" class="detalle venta-dialogo">
+        <div class="venta-dialogo__caja">
+            <div class="elegir__cabeza">
+                <h3>Ingreso de mercadería</h3>
+                <button type="button" class="elegir__cerrar" id="ingreso-cerrar" aria-label="Cerrar">✕</button>
+            </div>
+            <div id="ingreso-inicio">
+                <button id="ingreso-nuevo" class="btn-principal" type="button">Es un producto nuevo</button>
+                <p class="subtitulo">O busca una prenda que ya tienes, para sumarle stock</p>
+                <input id="ingreso-buscar" class="buscador" type="search" placeholder="Buscar por nombre o código…" autocomplete="off" aria-label="Buscar prenda">
+                <div id="ingreso-lista" class="elegir__lista ingreso-lista"></div>
+                <p id="ingreso-guardado" class="guardado"></p>
+                <details id="ingreso-historial" class="baja">
+                    <summary>Últimos ingresos</summary>
+                    <ul id="ingreso-ultimos" class="boleta"></ul>
+                </details>
+            </div>
+            <form id="form-ingreso" class="editar" hidden>
+                <p id="ingreso-prenda" class="elegir__nombre"></p>
+                <p class="subtitulo">¿Cuántas llegaron?</p>
+                <p class="pedido__ayuda">Escribe solo lo que llegó: se suma a lo que ya hay.</p>
+                <div id="ingreso-filas"></div>
+                <button id="ingreso-mas" class="btn-texto" type="button">+ Otra talla o color</button>
+                <div class="campos">
+                    <label class="campo">Costo por prenda (vacío = el mismo)
+                        <input name="costo" type="number" min="0" step="0.01" inputmode="decimal">
+                    </label>
+                    <label class="campo">Nota (opcional)
+                        <input name="nota" type="text" maxlength="200" placeholder="Ej: proveedor, boleta">
+                    </label>
+                </div>
+                <div class="botones">
+                    <button class="btn-principal" type="submit">Registrar ingreso</button>
+                    <button id="ingreso-volver" class="btn-secundario" type="button">← Otra prenda</button>
+                </div>
+                <p id="ingreso-error" class="guardado"></p>
+            </form>
+        </div>
+    </dialog>
+
+    <!-- Producto nuevo (se abre desde "Ingreso de mercadería") -->
+    <dialog id="dialogo-agregar" class="detalle venta-dialogo">
+        <div class="venta-dialogo__caja">
+            <div class="elegir__cabeza">
+                <h3>Producto nuevo</h3>
+                <button type="button" class="elegir__cerrar" id="agregar-cerrar" aria-label="Cerrar">✕</button>
+            </div>
             <form id="form-agregar" class="editar">
                 <!-- Fotos: la principal (cuadro) + las extra (otros colores, otros ángulos) -->
                 <!-- Fotos: una tira que se desliza. Primero la principal, luego las extra (cada una con ✕)
@@ -125,95 +275,74 @@
                 </div>
                 <p class="guardado"></p>
             </form>
-        </details>
-
-        <!-- Categorías y grupos: qué categoría va en qué grupo (Ropa, Calzado...).
-             Se guarda en la pestaña "Categorias" de la hoja y el catálogo la usa -->
-        <details id="caja-categorias" class="item item--agregar solo-admin">
-            <summary><span class="item__mas"><span data-ico="etiqueta"></span></span> <span class="item__nombre">Categorías y grupos</span></summary>
-            <div class="editar categorias">
-                <p class="pedido__ayuda">Así se ven en el catálogo: primero el grupo y al tocarlo, sus categorías. Usa ↑ ↓ para cambiar el orden.</p>
-                <div id="lista-categorias"></div>
-
-                <p class="subtitulo">Agregar categoría</p>
-                <div class="categorias__nueva">
-                    <input id="nueva-categoria" type="text" placeholder="Ej: Aretes" maxlength="40">
-                    <select id="nueva-categoria-grupo"></select>
-                    <input id="nuevo-grupo" type="text" placeholder="Nombre del grupo nuevo (ej: Niñas)" maxlength="40" hidden>
-                    <button id="agregar-categoria" class="btn-secundario" type="button">＋ Agregar</button>
-                </div>
-
-                <div class="botones">
-                    <button id="guardar-categorias" class="btn-principal" type="button">Guardar categorías</button>
-                    <button id="cerrar-categorias" class="btn-secundario" type="button">Cerrar</button>
-                </div>
-                <p id="categorias-guardado" class="guardado"></p>
-            </div>
-        </details>
-
-        <!-- Tablero: el resumen de la tienda. Cada tarjetita filtra la lista -->
-        <div id="tablero" class="tablero"></div>
-
-        <input id="buscador-panel" class="buscador" type="search" placeholder="Buscar producto...">
-        <p id="estado" class="contador">Cargando productos…</p>
-        <div id="lista"></div>
-        <nav id="paginas" class="paginas" aria-label="Páginas"></nav>
         </div>
+    </dialog>
 
-        <!-- PEDIDOS (mini-CRM): cada vez que una clienta toca "Pedir por WhatsApp" se anota aquí -->
-        <div id="vista-pedidos" hidden>
-            <!-- VENTA EN TIENDA: la clienta está en la tienda física. El botón abre una
-                 ventana ENCIMA (como el detalle del catálogo): abajo en celular, al centro en PC -->
-            <button id="abrir-venta" class="item item--agregar item--boton" type="button">
-                <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Nueva venta en tienda</span>
-            </button>
-            <div id="resumen-pedidos" class="tablero"></div>
-            <div id="estados" class="chips"></div>
-            <input id="buscador-pedidos" class="buscador" type="search" placeholder="Buscar por código, producto o clienta...">
-            <p id="estado-pedidos" class="contador">Cargando pedidos…</p>
-            <div id="lista-pedidos"></div>
-            <button id="recargar-pedidos" class="btn-texto" type="button">↻ Actualizar pedidos</button>
-        </div>
-
-        <!-- VENTAS: cuánto se vendió y cuánto se ganó (sale de los pedidos Pagados y Entregados) -->
-        <div id="vista-ventas" hidden>
-            <div id="periodos" class="chips"></div>
-            <div id="ventas-resumen"></div>
-        </div>
-    </section>
-
-    <!-- Ventana de NUEVA VENTA EN TIENDA -->
-    <!-- Ventanita "Color y tallas de esta foto": sale sola al elegir cada foto en "Agregar producto" -->
-    <dialog id="dialogo-color" class="detalle venta-dialogo">
+    <!-- Ventana flotante para crear o editar una promo (igual que "Nueva venta en tienda") -->
+    <dialog id="dialogo-promo" class="detalle venta-dialogo">
         <div class="venta-dialogo__caja">
             <div class="elegir__cabeza">
-                <h3>¿De qué color es esta foto?</h3>
-                <button type="button" class="elegir__cerrar" id="color-cerrar" aria-label="Cerrar">✕</button>
+                <h3 id="promo-titulo">Nueva promo</h3>
+                <button type="button" class="elegir__cerrar" id="promo-cerrar" aria-label="Cerrar">✕</button>
             </div>
-            <form id="form-color" class="editar">
-                <div class="color-foto">
-                    <img id="color-foto-img" alt="">
-                    <div class="color-foto__datos">
-                        <label class="campo">Color
-                            <input name="color" type="text" list="lista-colores" maxlength="30" placeholder="Ej: Beige" autocomplete="off">
-                            <datalist id="lista-colores"></datalist>
-                        </label>
-                        <label class="color-foto__unica"><input name="unica" type="checkbox"> Sin talla (cartera, accesorio)</label>
-                    </div>
+            <form id="form-promo" class="editar">
+                <input name="promo_id" type="hidden">
+                <input name="activo" type="hidden">
+                <div class="campos">
+                    <label class="campo campo--ancho">Nombre (lo ve la clienta)
+                        <input name="nombre" type="text" maxlength="40" required placeholder="Ej: 3x2 en blusas">
+                    </label>
+                    <fieldset class="campo campo--ancho tipo-oferta">
+                        <legend>Tipo de promo</legend>
+                        <label class="tipo-oferta__opcion"><input type="radio" name="tipo" value="3x2" checked> 3x2 (la de menor precio va gratis)</label>
+                        <label class="tipo-oferta__opcion"><input type="radio" name="tipo" value="3xmonto"> 3 x un monto</label>
+                    </fieldset>
+                    <label id="promo-monto" class="campo campo--ancho" hidden>Las 3 prendas por (S/)
+                        <input name="monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej: 100">
+                    </label>
+                    <label class="campo">Desde
+                        <input name="desde" type="date" required>
+                    </label>
+                    <label class="campo">Hasta (vacío = sin fin)
+                        <input name="hasta" type="date">
+                    </label>
                 </div>
-                <p class="subtitulo">Tallas y stock de este color</p>
-                <div id="color-tallas" class="variantes"></div>
+
+                <p class="subtitulo">Prendas que participan · <span id="promo-cuenta"></span></p>
+                <div class="campos">
+                    <input id="promo-buscar" class="buscador" type="search" placeholder="Buscar prenda…" aria-label="Buscar prenda">
+                    <label class="campo"><select id="promo-categoria" aria-label="Categoría"></select></label>
+                </div>
                 <div class="color-acciones">
-                    <button class="btn-texto" type="button" data-accion="mas-talla">+ Agregar otra talla</button>
-                    <button class="btn-texto" type="button" data-accion="copiar-tallas" hidden></button>
+                    <button id="promo-marcar" class="btn-texto" type="button">Marcar todas las de la lista</button>
+                    <button id="promo-desmarcar" class="btn-texto" type="button">Desmarcar</button>
                 </div>
+                <div id="promo-prendas" class="promo-prendas"></div>
+                <div id="promo-avisos"></div>
+
                 <div class="botones">
-                    <button class="btn-principal" type="submit">Listo</button>
-                    <button class="btn-secundario" type="button" data-accion="todos-colores">Es de todos los colores</button>
+                    <button class="btn-principal" type="submit">Guardar promo</button>
+                    <button id="cancelar-promo" class="btn-secundario" type="button">Cancelar</button>
                 </div>
-                <p class="guardado"></p>
+                <p id="promo-error" class="guardado"></p>
             </form>
         </div>
+    </dialog>
+
+    <!-- Clave de administrador: la vendedora arma la promo, pero sin esta clave no empieza a correr -->
+    <dialog id="dialogo-clave" class="elegir">
+        <form id="form-clave-admin" class="elegir__caja" autocomplete="off">
+            <div class="elegir__cabeza">
+                <h3 id="clave-titulo">Activar la promo</h3>
+                <button type="button" class="elegir__cerrar" id="clave-cerrar" aria-label="Cerrar">✕</button>
+            </div>
+            <label class="campo">Clave de administrador
+                <input name="clave_admin" type="password" autocomplete="new-password" required>
+            </label>
+            <button class="btn-principal" type="submit" id="clave-boton">Activar promo</button>
+            <button class="btn-secundario" type="button" id="clave-despues">Dejar por aprobar</button>
+            <p class="pedido__ayuda" id="clave-nota">Si la dejas por aprobar, se guarda pero no se aplica todavía. La administradora la activa después.</p>
+        </form>
     </dialog>
 
     <dialog id="dialogo-venta" class="detalle venta-dialogo">
@@ -269,6 +398,12 @@
         </div>
     </dialog>
 
+    <!-- Foto en grande de una prenda del pedido (un toque la cierra) -->
+    <dialog id="dialogo-foto" class="foto-grande">
+        <img id="foto-grande" alt="">
+        <p id="foto-texto-grande"></p>
+    </dialog>
+
     <!-- Ventanita para BUSCAR Y ELEGIR una prenda (la usan "Nueva venta" y "Cambiar prendas") -->
     <dialog id="elegir-prenda" class="elegir">
         <div class="elegir__caja">
@@ -282,7 +417,9 @@
         </div>
     </dialog>
 
-    <script src="js/iconos.js?v=40"></script>
-    <script src="js/panel.js?v=40"></script>
+    <script src="js/iconos.js?v=53"></script>
+    <script src="js/promos.js?v=53"></script>
+    <script src="js/armar.js?v=53"></script>
+    <script src="js/panel.js?v=53"></script>
 </body>
 </html>

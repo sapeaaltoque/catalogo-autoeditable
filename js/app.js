@@ -48,6 +48,9 @@ if (CONFIG.whatsappFlotante !== false) {
 // Cada vez que algo cambia, volvemos a "cocinar" la vitrina desde cero.
 let todosLosProductos = [];       // los 141, tal cual llegan del /exec
 const LIQUIDACION = "Liquidación";       // nombre del chip especial (prendas en remate)
+const PREVENTA = "Preventa";             // chip especial: lanzamientos con precio especial por unos días
+const PROMOS = "Promos";                 // chip especial: prendas que están en una promo (3x2, 3 x monto)
+let promos = [];                  // las promos que corren hoy (pestaña "Promociones" de la hoja)
 let grupoElegido = "Todo";        // qué pasillo está prendido (Ropa, Calzado...)
 let categoriaElegida = "Todo";    // qué estante dentro del pasillo ("Todo" = todo el pasillo)
 let textoBuscado = "";            // lo que se escribió en el buscador
@@ -67,7 +70,13 @@ const BOLSILLO_COPIA = `sapeaaltoque-copia-${CONFIG.id}`;
 let copiaDibujada = "";            // el texto de lo que está en pantalla (para comparar)
 let linkCompartidoAbierto = false;
 
-function pintarCatalogo(productos, filasCategorias) {
+function pintarCatalogo(productos, filasCategorias, filasPromos) {
+  // Volvemos a mirar la fecha: la copia guardada puede traer una promo que ya terminó
+  promos = limpiarPromos(filasPromos).filter((p) => promoVigente(p, diaPeru()));
+  // (y lo mismo con un precio especial que ya venció)
+  productos.forEach((p) => {
+    if (p.oferta_hasta && String(p.oferta_hasta) < diaPeru()) { p.precio_oferta = ""; p.tipo_oferta = ""; p.oferta_hasta = ""; }
+  });
   const filas = Array.isArray(filasCategorias) ? filasCategorias : [];
   const deLaHoja = gruposDesdeHoja(filas.filter(estaActiva));
   GRUPOS = deLaHoja.length ? deLaHoja : (CONFIG.grupos || []).filter((g) => g.nombre);
@@ -81,8 +90,12 @@ function pintarCatalogo(productos, filasCategorias) {
   // Si la clienta ya eligió un pasillo que ahora no existe, volvemos a "Todo"
   const grupoExiste = grupoElegido === LIQUIDACION
     ? todosLosProductos.some(esLiquidacion)
+    : grupoElegido === PREVENTA ? todosLosProductos.some(esPreventa)
+    : grupoElegido === PROMOS ? todosLosProductos.some(promoDe)
     : GRUPOS.some((g) => g.nombre === grupoElegido);
   if (grupoElegido !== "Todo" && !grupoExiste) { grupoElegido = "Todo"; categoriaElegida = "Todo"; }
+  // (igual si estaba mirando una promo que ya terminó)
+  if (grupoElegido === PROMOS && !promosConPrendas().some((p) => p.promo_id === categoriaElegida)) categoriaElegida = "Todo";
   dibujarChips();
   actualizarVitrina();
 
@@ -100,8 +113,8 @@ queueMicrotask(() => {
   try {
     const copia = localStorage.getItem(BOLSILLO_COPIA);
     if (copia && !copiaDibujada) {
-      const { productos, categorias } = JSON.parse(copia);
-      pintarCatalogo(productos, categorias);
+      const { productos, categorias, promociones } = JSON.parse(copia);
+      pintarCatalogo(productos, categorias, promociones);
       copiaDibujada = copia;
     }
   } catch (error) { console.warn("Copia guardada dañada, la borramos:", error); localStorage.removeItem(BOLSILLO_COPIA); }
@@ -111,15 +124,16 @@ queueMicrotask(() => {
 Promise.all([
   fetch(URL_API).then((respuesta) => respuesta.json()),
   fetch(URL_API + "?hoja=categorias").then((r) => r.json()).catch(() => []),
+  fetch(URL_API + "?hoja=promociones").then((r) => r.json()).then(limpiarPromos).catch(() => []),
 ])
-  .then(([productos, categorias]) => {
+  .then(([productos, categorias, promociones]) => {
     if (!Array.isArray(productos)) throw new Error("Respuesta rara de la hoja");
-    const nueva = JSON.stringify({ productos, categorias });
+    const nueva = JSON.stringify({ productos, categorias, promociones });
     try { localStorage.setItem(BOLSILLO_COPIA, nueva); } catch (error) { /* celular sin espacio: no pasa nada */ }
     // Si la ventanita de un producto está abierta, no la movemos: se ve con lo nuevo al cerrarla
     if (nueva !== copiaDibujada) {
       const scroll = window.scrollY;
-      pintarCatalogo(productos, categorias);
+      pintarCatalogo(productos, categorias, promociones);
       window.scrollTo(0, scroll);           // que la clienta no "salte" arriba
       copiaDibujada = nueva;
     }
@@ -183,8 +197,12 @@ function dibujarChips() {
   // value "g:Ropa" = todo el pasillo · "c:Vestidos" = solo ese estante
   // Chip especial "Liquidación": solo aparece si hay alguna prenda en liquidación
   const hayLiquidacion = todosLosProductos.some(esLiquidacion);
+  const hayPreventa = todosLosProductos.some(esPreventa);
+  const hayPromos = promosConPrendas().length > 0;       // igual con las promos
   document.getElementById("selector-categoria").innerHTML =
     `<option value="g:Todo">Todo</option>` +
+    (hayPromos ? `<option value="g:${PROMOS}">${PROMOS}</option>` : "") +
+    (hayPreventa ? `<option value="g:${PREVENTA}">${PREVENTA}</option>` : "") +
     (hayLiquidacion ? `<option value="g:${LIQUIDACION}">${LIQUIDACION}</option>` : "") +
     grupos.map((g) => {
       const cats = categoriasDe(g);
@@ -192,8 +210,8 @@ function dibujarChips() {
         cats.map((c) => `<option value="c:${c}">${c}</option>`).join("") + `</optgroup>`;
     }).join("");
 
-  document.getElementById("chips").innerHTML = ["Todo", ...(hayLiquidacion ? [LIQUIDACION] : []), ...grupos]
-    .map((g) => `<button class="chip ${g === LIQUIDACION ? "chip--liquidacion" : ""}" data-grupo="${g}">${g}</button>`)
+  document.getElementById("chips").innerHTML = ["Todo", ...(hayPromos ? [PROMOS] : []), ...(hayPreventa ? [PREVENTA] : []), ...(hayLiquidacion ? [LIQUIDACION] : []), ...grupos]
+    .map((g) => `<button class="chip ${g === LIQUIDACION ? "chip--liquidacion" : g === PROMOS ? "chip--promo" : g === PREVENTA ? "chip--preventa" : ""}" data-grupo="${g}">${g}</button>`)
     .join("");
 }
 
@@ -214,7 +232,14 @@ document.querySelector(".filtros").addEventListener("click", (evento) => {
 // La 2.ª fila: solo si el pasillo tiene más de 1 estante
 function dibujarSubchips() {
   const sub = document.getElementById("subchips");
-  const cats = grupoElegido === "Todo" || grupoElegido === LIQUIDACION ? [] : categoriasDe(grupoElegido);
+  if (grupoElegido === PROMOS) {               // en Promos, cada "estante" es una promo
+    const lista = promosConPrendas();
+    sub.hidden = lista.length <= 1;
+    sub.innerHTML = [`<button class="chip" data-categoria="Todo">Ver todo</button>`,
+      ...lista.map((p) => `<button class="chip" data-categoria="${textoSeguro(p.promo_id)}">${textoSeguro(p.nombre)}</button>`)].join("");
+    return;
+  }
+  const cats = ["Todo", LIQUIDACION, PREVENTA].includes(grupoElegido) ? [] : categoriasDe(grupoElegido);
   sub.hidden = cats.length <= 1;
   if (sub.hidden) return;
   sub.innerHTML = [`<button class="chip" data-categoria="Todo">Ver todo</button>`,
@@ -260,8 +285,11 @@ function actualizarVitrina() {
   // 3a. Primer colador: el pasillo y el estante ("Todo" deja pasar a todos)
   let lista = todosLosProductos
     .filter((p) => grupoElegido === "Todo" ||
-      (grupoElegido === LIQUIDACION ? esLiquidacion(p) : grupoDe(p.categoria) === grupoElegido))
-    .filter((p) => categoriaElegida === "Todo" || p.categoria === categoriaElegida);
+      (grupoElegido === LIQUIDACION ? esLiquidacion(p)
+        : grupoElegido === PREVENTA ? esPreventa(p)
+        : grupoElegido === PROMOS ? Boolean(promoDe(p)) : grupoDe(p.categoria) === grupoElegido))
+    .filter((p) => categoriaElegida === "Todo" ||
+      (grupoElegido === PROMOS ? promoDe(p).promo_id : p.categoria) === categoriaElegida);
 
   // 3b. Segundo colador: el texto del buscador (dentro del nombre)
   const buscado = limpiar(textoBuscado.trim());
@@ -272,10 +300,11 @@ function actualizarVitrina() {
 
   // 3c-bis. El menú desplegable muestra la misma categoría que el chip prendido
   document.getElementById("selector-categoria").value =
-    categoriaElegida === "Todo" ? `g:${grupoElegido}` : `c:${categoriaElegida}`;
+    categoriaElegida === "Todo" || grupoElegido === PROMOS ? `g:${grupoElegido}` : `c:${categoriaElegida}`;
 
   // 3d. La 2.ª fila (si toca) y prender los chips elegidos
   dibujarSubchips();
+  dibujarFranjas();
   document.querySelectorAll("#chips .chip").forEach((chip) => {
     chip.classList.toggle("chip--activo", chip.dataset.grupo === grupoElegido);
   });
@@ -310,21 +339,27 @@ function mostrarProductos(lista) {
   catalogo.innerHTML = lista
     .map((p) => {
       // ¿Hay oferta? Debe tener precio_oferta y ser menor al precio normal
-      const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
+      const hayOferta = tieneOferta(p);
 
       // Etiqueta
       let etiqueta = "";
       if (hayOferta && esLiquidacion(p)) {
         etiqueta = `<span class="etiqueta etiqueta--liquidacion">Liquidación</span>`;
+      } else if (hayOferta && esPreventa(p)) {
+        etiqueta = `<span class="etiqueta etiqueta--preventa">Preventa</span>`;
       } else if (hayOferta) {
         etiqueta = `<span class="etiqueta etiqueta--oferta">Oferta</span>`;
       } else if (p.destacado === true) {
         etiqueta = `<span class="etiqueta etiqueta--nuevo">Nuevo</span>`;
       }
 
+      // Etiqueta de promo (arriba a la derecha; Nuevo va a la izquierda)
+      const promo = promoDe(p);
+      if (promo) etiqueta += `<span class="etiqueta etiqueta--promo">${etiquetaPromo(promo)}</span>`;
+
       // Precio
       const precioHTML = hayOferta
-        ? `<p class="precio"><span class="precio-oferta ${esLiquidacion(p) ? "precio-oferta--liquidacion" : ""}">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
+        ? `<p class="precio"><span class="precio-oferta ${esLiquidacion(p) ? "precio-oferta--liquidacion" : esPreventa(p) ? "precio-oferta--preventa" : ""}">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
         : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
 
       // La tarjeta
@@ -333,6 +368,7 @@ function mostrarProductos(lista) {
           <div class="foto">${fotoHTML(p, 400)}${segundaFotoHTML(p)}${etiqueta}</div>
           <h2>${p.nombre}</h2>
           ${precioHTML}
+          ${hastaCuandoHTML(p)}
           ${tallasTarjetaHTML(p)}
         </article>`;
     })
@@ -381,13 +417,13 @@ function colorDeFoto(url) {
   return partes.length > 1 ? decodeURIComponent(partes[1]).trim() : "";
 }
 
-// Tallas disponibles en la tarjeta (ej: "L · XL · 2XL"). Las que no tienen
+// Tallas disponibles en la tarjeta (ej: "Tallas: L · XL · 2XL"). Las que no tienen
 // stock no salen. Carteras y accesorios ("Única") no muestran nada.
 function tallasTarjetaHTML(p) {
   const tallas = sinRepetir((p.variantes || []).filter((v) => Number(v.stock) > 0).map((v) => String(v.talla).trim()));
   const reales = tallas.filter((t) => t && !["única", "unica"].includes(t.toLowerCase()));
   if (!reales.length) return "";
-  return `<p class="tarjeta__tallas">${reales.join(" · ")}</p>`;
+  return `<p class="tarjeta__tallas">${reales.length === 1 ? "Talla" : "Tallas"}: ${reales.join(" · ")}</p>`;
 }
 
 // Galería del detalle: si hay 1 foto, igual que antes; si hay varias,
@@ -414,12 +450,12 @@ function fotoHTML(p, ancho) {
   return `<img src="${url}" alt="${p.nombre}" loading="lazy">`;
 }
 
-// Link a la ficha de una prenda (ej: .../index.html?p=ZA01): abre su foto grande
-function linkProducto(id) {
-  const url = new URL(location.href);
-  url.search = "";
-  url.hash = "";
-  url.searchParams.set("p", id);
+// El único link del mensaje (ej: .../panel.html?pedido=S-K3J9Q): es para la TIENDA.
+// Abre ese pedido en el panel, con la foto de cada prenda. Si lo toca otra persona,
+// solo ve la puerta con la clave.
+function linkPedido(codigo) {
+  const url = new URL("panel.html", location.href);
+  url.searchParams.set("pedido", codigo);
   return url.toString();
 }
 
@@ -428,21 +464,87 @@ function stockTotal(p) {
   return (p.variantes || []).reduce((suma, v) => suma + (Number(v.stock) || 0), 0);
 }
 
+// ¿Se vende rebajada? Una prenda que está en una promo NO: ahí manda solo la promo
+function tieneOferta(p) {
+  return p.precio_oferta !== "" && p.precio_oferta < p.precio && !promoDe(p);
+}
+
 // Liquidación = una oferta marcada como "remate" desde el panel (columna tipo_oferta)
 function esLiquidacion(p) {
-  return p.precio_oferta !== "" && p.precio_oferta < p.precio && p.tipo_oferta === "liquidacion";
+  return tieneOferta(p) && p.tipo_oferta === "liquidacion";
+}
+// Preventa = precio especial de lanzamiento, con fecha de fin
+function esPreventa(p) {
+  return tieneOferta(p) && p.tipo_oferta === "preventa";
+}
+// "Precio de preventa hasta el 31 dic" debajo del precio (nada si no tiene fecha de fin)
+function hastaCuandoHTML(p) {
+  if (!tieneOferta(p) || !p.oferta_hasta) return "";
+  const dia = new Date(`${p.oferta_hasta}T12:00:00`).toLocaleDateString("es-PE", { day: "numeric", month: "short" });
+  return `<p class="precio-hasta">${esPreventa(p) ? "Precio de preventa" : "Este precio va"} hasta el ${dia}</p>`;
+}
+
+// ===== PROMOS (3x2 y 3 x monto) =====
+// La promo de hoy en la que está esta prenda (o undefined)
+function promoDe(p) {
+  return promoDePrenda(p.id, promos);
+}
+// Las promos que tienen al menos una prenda a la vista
+function promosConPrendas() {
+  return promos.filter((x) => todosLosProductos.some((p) => x.productos.includes(String(p.id))));
+}
+// "Elegir mis 3 prendas": abre la ventana de js/armar.js y lo elegido va al carrito
+async function armarPromo(promoId, empezarCon = null) {
+  const promo = promosConPrendas().find((x) => x.promo_id === promoId);
+  if (!promo) return;
+  revisarCarrito();
+  const listo = await abrirArmador({
+    promos: [promo], productos: todosLosProductos, yaTiene: carrito, empezarCon,
+    foto: (url) => cocinar(url, 240), boton: "Agregar al carrito",
+  });
+  if (!listo) return;
+  listo.items.forEach((nuevo) => {
+    const yaEsta = carrito.find((i) => i.producto_id === nuevo.producto_id && i.talla === nuevo.talla && i.color === nuevo.color);
+    if (yaEsta) yaEsta.cantidad += nuevo.cantidad; else carrito.push(nuevo);
+  });
+  guardarCarrito();
+  if (ventana.open) ventana.close();
+  abrirCarrito();                             // que vea su total con la promo ya aplicada
+}
+// En "Promos", una franja por promo con su botón
+function dibujarFranjas() {
+  const caja = document.getElementById("promo-franjas");
+  const lista = grupoElegido !== PROMOS ? []
+    : promosConPrendas().filter((x) => categoriaElegida === "Todo" || x.promo_id === categoriaElegida);
+  caja.hidden = !lista.length;
+  caja.innerHTML = lista.map((x) => `
+    <div class="promo-franja">
+      <p><b>${textoSeguro(x.nombre)}</b><br>${explicarPromo(x)}</p>
+      <button type="button" class="btn-agregar" data-armar-la="${textoSeguro(x.promo_id)}">Elegir mis 3</button>
+    </div>`).join("");
+}
+document.getElementById("promo-franjas").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-armar-la]");
+  if (boton) armarPromo(boton.dataset.armarLa);
+});
+// El carrito pasado por la calculadora de promos (js/promos.js)
+function carritoConPromos() {
+  return aplicarPromos(carrito.map((item) => {
+    const p = todosLosProductos.find((x) => x.id === item.producto_id);
+    return { producto_id: p.id, cantidad: item.cantidad, precio: precioFinal(p), normal: p.precio };
+  }), promos);
 }
 
 // Precio que paga la clienta: el de oferta si hay, si no el normal.
 function precioFinal(p) {
-  const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
+  const hayOferta = tieneOferta(p);
   return hayOferta ? p.precio_oferta : p.precio;
 }
 
 // Le da un "número de turno" a cada producto: el más bajo pasa primero.
 function prioridad(p) {
-  const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
-  if (hayOferta) return 0;            // Ofertas
+  const hayOferta = tieneOferta(p);
+  if (hayOferta || promoDe(p)) return 0;   // Ofertas y promos
   if (p.destacado === true) return 1; // Nuevos
   return 2;                           // Todos los demás
 }
@@ -498,7 +600,7 @@ function abrirDetalle(id) {
 // 5.2 Cerrar: con la ✕, tocando el fondo oscuro, o con Esc (eso ya viene gratis)
 document.getElementById("detalle-cerrar").addEventListener("click", () => ventana.close());
 ventana.addEventListener("click", (evento) => {
-  if (evento.target === ventana) ventana.close();   // tocó el fondo, no la caja
+  if (evento.target === ventana && evento.detail < 2) ventana.close();   // tocó el fondo, no la caja
 });
 
 // 5.3 Elegir talla o color (otro portero, ahora dentro de la ventana)
@@ -509,6 +611,12 @@ document.getElementById("detalle-cuerpo").addEventListener("click", (evento) => 
   if (flecha) {
     const tira = document.querySelector(".galeria__tira");
     tira.scrollBy({ left: tira.clientWidth * Number(flecha.dataset.mover), behavior: "smooth" });
+    return;
+  }
+  const armarla = evento.target.closest("[data-armar-la]");
+  if (armarla) {
+    // Si ya marcó talla y color, esta prenda entra de frente al primer hueco
+    armarPromo(armarla.dataset.armarLa, { producto_id: productoAbierto.id, talla: tallaElegida, color: colorElegido });
     return;
   }
   if (evento.target.closest("[data-medidas]")) {
@@ -528,7 +636,7 @@ function dibujarDetalle() {
   const tiraAntes = document.querySelector(".galeria__tira");
   const fotoAntes = tiraAntes ? Math.round(tiraAntes.scrollLeft / tiraAntes.clientWidth) : 0;
   const variantes = p.variantes || [];
-  const hayOferta = p.precio_oferta !== "" && p.precio_oferta < p.precio;
+  const hayOferta = tieneOferta(p);
 
   // ¿Cuántas quedan? suma el stock de las variantes que cumplen la condición
   const stockDe = (condicion) =>
@@ -565,14 +673,23 @@ function dibujarDetalle() {
   }
 
   const precioHTML = hayOferta
-    ? `<p class="precio"><span class="precio-oferta ${esLiquidacion(p) ? "precio-oferta--liquidacion" : ""}">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
+    ? `<p class="precio"><span class="precio-oferta ${esLiquidacion(p) ? "precio-oferta--liquidacion" : esPreventa(p) ? "precio-oferta--preventa" : ""}">S/ ${p.precio_oferta.toFixed(2)}</span> <s class="precio-antes">S/ ${p.precio.toFixed(2)}</s></p>`
     : `<p class="precio">S/ ${p.precio.toFixed(2)}</p>`;
+
+  const promo = promoDe(p);
+  const promoHTML = promo ? `
+      <div class="promo-aviso">
+        <p><b>${etiquetaPromo(promo)}</b> ${explicarPromo(promo)}</p>
+        <button type="button" class="btn-agregar" data-armar-la="${textoSeguro(promo.promo_id)}">Elegir mis 3 prendas</button>
+      </div>` : "";
 
   document.getElementById("detalle-cuerpo").innerHTML = `
     ${galeriaHTML(p)}
     <div class="detalle__info">
       <h2>${p.nombre}</h2>
       ${precioHTML}
+      ${hastaCuandoHTML(p)}
+      ${promoHTML}
       ${p.descripcion ? `<p>${p.descripcion}</p>` : ""}
       ${variantes.length ? `
         ${soloUnica ? "" : `
@@ -633,7 +750,7 @@ function actualizarBotonWhatsApp(elegida, tieneVariantes) {
   // El mensaje ya escrito. \n = salto de línea
   let mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n• ${p.nombre}`;
   if (tieneVariantes) mensaje += `\n• Talla: ${tallaElegida}\n• Color: ${colorElegido}`;
-  mensaje += `\n• Precio: S/ ${precioFinal(p).toFixed(2)}\n• Foto: ${linkProducto(p.id)}\n• Pedido: ${codigoPedido}\n¿Está disponible?`;
+  mensaje += `\n• Precio${esPreventa(p) ? " de preventa" : ""}: S/ ${precioFinal(p).toFixed(2)}\n• Pedido: ${codigoPedido}\n¿Está disponible?\n\nPara la tienda, ver pedido: ${linkPedido(codigoPedido)}`;
 
   // encodeURIComponent "empaqueta" el texto para que viaje dentro del link
   // (los espacios, tildes y saltos de línea no pueden ir sueltos en una URL)
@@ -742,16 +859,17 @@ document.getElementById("btn-agregar").addEventListener("click", () => {
 
 // 3. La ventana del carrito
 const ventanaCarrito = document.getElementById("carrito");
-document.getElementById("ver-carrito").addEventListener("click", () => {
+document.getElementById("ver-carrito").addEventListener("click", abrirCarrito);
+function abrirCarrito() {
   revisarCarrito();
   // Un código nuevo por cada vez que abre el carrito (ej: S-K3J9Q)
   codigoCarrito = CONFIG.prefijoPedido + "-" + Math.random().toString(36).slice(2, 7).toUpperCase();
   dibujarCarrito();
-  ventanaCarrito.showModal();
-});
+  if (!ventanaCarrito.open) ventanaCarrito.showModal();
+}
 document.getElementById("carrito-cerrar").addEventListener("click", () => ventanaCarrito.close());
 ventanaCarrito.addEventListener("click", (evento) => {
-  if (evento.target === ventanaCarrito) ventanaCarrito.close();
+  if (evento.target === ventanaCarrito && evento.detail < 2) ventanaCarrito.close();
 });
 
 function dibujarCarrito() {
@@ -760,6 +878,7 @@ function dibujarCarrito() {
 
   if (carrito.length === 0) {
     lista.innerHTML = `<p class="carrito__vacio">Tu carrito está vacío. Abre una prenda, elige tu talla y toca «Agregar al carrito».</p>`;
+    document.getElementById("carrito-promos").innerHTML = "";
     document.getElementById("carrito-total").textContent = "";
     enviar.classList.add("btn-whatsapp--apagado");
     enviar.removeAttribute("href");
@@ -786,22 +905,31 @@ function dibujarCarrito() {
       </div>`;
   }).join("");
 
-  // El total: reduce va sumando precio × cantidad
-  const total = carrito.reduce((suma, item) => {
-    const p = todosLosProductos.find((x) => x.id === item.producto_id);
-    return suma + precioFinal(p) * item.cantidad;
-  }, 0);
+  // El total, con las promos ya aplicadas (la calculadora arma los tríos sola)
+  const { total, ahorro, promos: enUso } = carritoConPromos();
+  const aplicadas = enUso.filter((x) => x.ahorro > 0);
+  const deLaPromo = (x) => promos.find((y) => y.promo_id === x.promo_id);
+  document.getElementById("carrito-promos").innerHTML =
+    (aplicadas.length ? `<p class="carrito__fila"><span>Subtotal</span><span>S/ ${(total + ahorro).toFixed(2)}</span></p>` : "") +
+    aplicadas.map((x) => `
+      <p class="carrito__fila carrito__fila--promo"><span>${textoSeguro(x.nombre)}${x.veces > 1 ? ` (${x.veces} veces)` : ""}</span><b>− S/ ${x.ahorro.toFixed(2)}</b></p>`).join("") +
+    // "Te falta 1": el empujoncito para completar el trío
+    enUso.filter((x) => x.faltan).map((x) => `
+      <div class="promo-aviso">
+        <p>Agrega <b>${x.faltan} prenda${x.faltan === 1 ? "" : "s"} más</b> y aprovecha el <b>${etiquetaPromo(deLaPromo(x))}</b>${x.veces ? " otra vez" : ""}.</p>
+        <button type="button" class="btn-agregar" data-armar-la="${textoSeguro(x.promo_id)}">Completar mi promo</button>
+      </div>`).join("");
   document.getElementById("carrito-total").textContent = `Total: S/ ${total.toFixed(2)}`;
 
   // El mensaje, una línea por prenda
   const lineas = carrito.map((item, i) => {
     const p = todosLosProductos.find((x) => x.id === item.producto_id);
-    const partes = [p.nombre, item.talla && `Talla ${item.talla}`, item.color, `x${item.cantidad}`,
+    const partes = [p.nombre, item.talla && `Talla ${item.talla}`, item.color, `x${item.cantidad}`, esPreventa(p) && "Preventa",
       `S/ ${(precioFinal(p) * item.cantidad).toFixed(2)}`].filter((x) => x);
-    // Debajo de cada prenda, su link: la vendedora lo toca y ve la foto
-    return `${i + 1}) ${partes.join(" · ")}\n   ${linkProducto(p.id)}`;
+    return `${i + 1}) ${partes.join(" · ")}`;
   });
-  const mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n${lineas.join("\n")}\n\nTotal: S/ ${total.toFixed(2)}\nPedido: ${codigoCarrito}\n¿Está disponible?`;
+  const textoPromos = aplicadas.map((x) => `Promo ${x.nombre}: − S/ ${x.ahorro.toFixed(2)}\n`).join("");
+  const mensaje = `Hola ${TIENDA} 👋 Quiero pedir:\n${lineas.join("\n")}\n\n${textoPromos}Total: S/ ${total.toFixed(2)}\nPedido: ${codigoCarrito}\n¿Está disponible?\n\nPara la tienda, ver pedido: ${linkPedido(codigoCarrito)}`;
   enviar.href = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
   enviar.classList.remove("btn-whatsapp--apagado");
 }
@@ -815,6 +943,12 @@ document.getElementById("carrito-lista").addEventListener("click", (evento) => {
   if (carrito[i].cantidad <= 0) carrito.splice(i, 1);
   guardarCarrito();
   dibujarCarrito();
+});
+
+// "Completar mi promo" desde el carrito
+document.getElementById("carrito-promos").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("[data-armar-la]");
+  if (boton) armarPromo(boton.dataset.armarLa);
 });
 
 // 4. Enviar: anotamos el pedido (con todas sus prendas) y vaciamos la canasta.

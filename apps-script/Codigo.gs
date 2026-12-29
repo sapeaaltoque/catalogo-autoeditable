@@ -19,8 +19,14 @@ function doGet(e) {
     return responder(leerPestana(libro, "Categorias"));
   }
 
+  // ...?hoja=promociones → solo las promos que corren HOY (las futuras o pausadas no se cuentan)
+  if (e && e.parameter && e.parameter.hoja === "promociones") {
+    const hoy = diaDe(new Date());
+    return responder(leerPromos().filter((p) => promoVigente(p, hoy)));
+  }
+
   // 1. Leemos las dos pestañas con la MISMA receta (la función de abajo)
-  const productos = leerPestana(libro, "Productos");
+  const productos = leerProductos();
   const variantes = leerPestana(libro, "Variantes");
 
   // 2. A cada producto le "pegamos" sus variantes.
@@ -88,18 +94,14 @@ function doPost(e) {
       case "probarClave":
         return responder({ ok: true, rol: rol });
       case "guardarProducto":
-        // El ayudante NO cambia precios ni ofertas (sí nombre, tallas, stock, fotos y costo)
-        if (rol !== "admin" && sobre.producto) {
-          delete sobre.producto.precio;
-          delete sobre.producto.precio_oferta;
-          delete sobre.producto.tipo_oferta;          // Oferta o Liquidación: solo la dueña
-          // El costo lo pone UNA sola vez: si ya tiene, no se puede cambiar (solo la dueña)
-          if ("costo" in sobre.producto && listarCostos()[sobre.id] !== "") delete sobre.producto.costo;
-        }
         guardarProducto(sobre);
         return responder({ ok: true });
       case "crearProducto":
         return responder({ ok: true, id: crearProducto(sobre) });
+      case "ingresarMercaderia":
+        return responder({ ok: true, variantes: ingresarMercaderia(sobre.ingreso) });
+      case "listarIngresos":
+        return responder({ ok: true, ingresos: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Ingresos").slice(-30).reverse() });
       case "firmarSubida":
         return responder(firmarSubida(sobre.id, sobre.carpeta));
       case "listarCostos": {
@@ -130,6 +132,13 @@ function doPost(e) {
       case "guardarCategorias":
         guardarCategorias(sobre.categorias);
         return responder({ ok: true });
+      case "listarPromos":
+        return responder({ ok: true, promos: leerPromos() });
+      case "guardarPromo":
+        return responder({ ok: true, promo_id: guardarPromo(sobre.promo, rol, sobre.clave_admin), promos: leerPromos() });
+      case "eliminarPromo":
+        eliminarPromo(sobre.promo_id, rol, sobre.clave_admin);
+        return responder({ ok: true, promos: leerPromos() });
       case "agregarCategoria":
         agregarCategoria(sobre.categoria, sobre.grupo);
         return responder({ ok: true });
@@ -146,7 +155,10 @@ function doPost(e) {
 // ===================== ROLES: ADMINISTRADOR Y AYUDANTE =====================
 // Dos llaves para la misma puerta: la de la dueña abre todo; la del ayudante,
 // solo lo del día a día. Si CLAVE_AYUDANTE no existe, solo entra la dueña.
-const SOLO_ADMIN = ["darDeBaja", "listarBajas", "guardarCategorias"];
+// (La vendedora MIRA los productos y las promos, pero no los cambia. El stock
+//  igual se mueve solo cuando registra una venta o cambia un pedido)
+const SOLO_ADMIN = ["guardarProducto", "firmarSubida", "agregarCategoria", "guardarPromo", "eliminarPromo",
+  "darDeBaja", "listarBajas", "guardarCategorias", "crearProducto", "ingresarMercaderia", "listarIngresos"];
 
 function rolDe(clave) {
   const propiedades = PropertiesService.getScriptProperties();
@@ -200,6 +212,220 @@ function guardarCategorias(lista) {
   if (filas.length) hoja.getRange(2, 1, filas.length, 3).setValues(filas);
 }
 
+// ===================== PROMOCIONES (3x2 y 3 x monto) =====================
+// Pestaña "Promociones" (se crea sola), una fila por promo:
+//   promo_id | nombre | tipo | monto | desde | hasta | activo | productos
+// pendiente = TRUE: la armó la vendedora y falta que la administradora la apruebe
+// tipo: "3x2" o "3xmonto" · hasta vacío = sin fecha de fin · productos: ids separados por coma
+const TITULOS_PROMOS = ["promo_id", "nombre", "tipo", "monto", "desde", "hasta", "activo", "productos", "pendiente"];
+
+// Una fecha → "2026-12-28", siempre con la hora de Perú
+function diaDe(fecha) {
+  return Utilities.formatDate(new Date(fecha), "America/Lima", "yyyy-MM-dd");
+}
+
+function leerPromos() {
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  // Si alguien escribe la fecha a mano, la hoja la guarda como fecha y no como texto
+  const dia = (v) => (v instanceof Date
+    ? Utilities.formatDate(v, libro.getSpreadsheetTimeZone(), "yyyy-MM-dd") : String(v || "").trim());
+  return leerPestana(libro, "Promociones").map((f) => ({
+    promo_id: String(f.promo_id),
+    nombre: String(f.nombre),
+    tipo: f.tipo === "3x2" ? "3x2" : "3xmonto",
+    monto: Number(f.monto) || 0,
+    desde: dia(f.desde),
+    hasta: dia(f.hasta),
+    activo: f.activo === true || String(f.activo).toUpperCase() === "TRUE",
+    pendiente: f.pendiente === true || String(f.pendiente).toUpperCase() === "TRUE",
+    eliminada: f.eliminada === true || String(f.eliminada).toUpperCase() === "TRUE",
+    productos: String(f.productos || "").split(",").map((x) => x.trim()).filter((x) => x),
+  })).filter((p) => p.tipo === "3x2" || p.monto > 0);      // 3 x S/ 0 regalaría todo: se ignora
+}
+
+// Crea (sin promo_id) o cambia una promo.
+// La vendedora puede armarla y pausarla, pero para que quede ACTIVA la administradora
+// tiene que poner su clave. Se revisa aquí, en el servidor: el panel solo la pide.
+function guardarPromo(p, rol, claveAdmin) {
+  if (!p) throw new Error("Promo inválida");
+  if (rol !== "admin" && p.activo !== false && rolDe(claveAdmin) !== "admin") {
+    throw new Error(claveAdmin ? "La clave de administrador no es correcta" : "Falta la clave de administrador para activar la promo");
+  }
+  const nombre = String(p.nombre || "").trim().slice(0, 40);
+  const tipo = p.tipo === "3x2" ? "3x2" : p.tipo === "3xmonto" ? "3xmonto" : "";
+  const monto = tipo === "3x2" ? "" : Math.round(Number(p.monto) * 100) / 100;
+  const desde = String(p.desde || ""), hasta = String(p.hasta || "");
+  const esDia = (t) => /^\d{4}-\d{2}-\d{2}$/.test(t);
+  if (!nombre) throw new Error("Ponle un nombre a la promo");
+  if (!tipo) throw new Error("Elige el tipo de promo");
+  if (tipo === "3xmonto" && !(monto > 0)) throw new Error("Escribe cuánto cuestan las 3 prendas");
+  if (!esDia(desde)) throw new Error("Elige desde qué día empieza");
+  if (hasta && (!esDia(hasta) || hasta < desde)) throw new Error("La fecha de fin no puede ser antes del inicio");
+
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const existen = {};
+  leerPestana(libro, "Productos").forEach((x) => { existen[String(x.id)] = x.nombre; });
+  const ids = (Array.isArray(p.productos) ? p.productos : []).map(String)
+    .filter((id, i, todos) => id in existen && todos.indexOf(id) === i);
+  if (!ids.length) throw new Error("Marca al menos una prenda");
+
+  // Una prenda no puede estar en dos promos a la vez: no se sabría cuál aplicar
+  const activo = p.activo !== false;
+  if (activo) {
+    leerPromos().forEach((otra) => {
+      const seCruzan = (!hasta || otra.desde <= hasta) && (!otra.hasta || desde <= otra.hasta);
+      if (otra.promo_id === String(p.promo_id || "") || !otra.activo || !seCruzan) return;
+      const repetida = ids.find((id) => otra.productos.indexOf(id) > -1);
+      if (repetida) throw new Error(existen[repetida] + " ya está en la promo «" + otra.nombre + "» en esas fechas");
+    });
+  }
+
+  // Si la vendedora CAMBIÓ algo de una promo sin la clave, queda por aprobar
+  // (pausarla tal como está no cuenta como cambio)
+  const antes = leerPromos().find((x) => x.promo_id === String(p.promo_id || ""));
+  const cambio = !antes || antes.nombre !== nombre || antes.tipo !== tipo || antes.monto !== Number(monto) ||
+    antes.desde !== desde || antes.hasta !== hasta || antes.productos.join(",") !== ids.join(",");
+  const pendiente = !activo && (p.pendiente === true || (rol !== "admin" && (cambio || antes.pendiente)));
+
+  let hoja = libro.getSheetByName("Promociones");
+  if (!hoja) {
+    hoja = libro.insertSheet("Promociones");
+    hoja.appendRow(TITULOS_PROMOS);
+    hoja.setFrozenRows(1);
+  }
+  let id = String(p.promo_id || "");
+  let fila = id ? filaDe(hoja, "promo_id", id) : -1;
+  if (id && fila === -1) throw new Error("No existe esa promo");
+  if (antes && antes.eliminada) throw new Error("Esa promo ya fue eliminada");
+  if (!id) {
+    const numeros = leerPestana(libro, "Promociones").map((x) => Number(String(x.promo_id).slice(2)) || 0);
+    id = "PR" + String(Math.max(0, ...numeros) + 1).padStart(2, "0");
+    fila = hoja.getLastRow() + 1;
+  }
+  const datos = { promo_id: id, nombre: nombre, tipo: tipo, monto: monto, desde: desde, hasta: hasta,
+    activo: activo, productos: ids.join(","), pendiente: pendiente };
+  TITULOS_PROMOS.forEach((t) => {
+    const celda = hoja.getRange(fila, columna(hoja, t));
+    // "@" = formato texto: así la hoja no convierte "2026-12-28" en otra cosa
+    if (["monto", "activo", "pendiente"].indexOf(t) === -1) celda.setNumberFormat("@");
+    celda.setValue(datos[t]);
+  });
+  return id;
+}
+
+// Eliminar = se apaga y ya no sale en el panel ni en el catálogo. La fila se queda en la hoja
+// (eliminada = TRUE): así los pedidos que ya la usaron se pueden seguir cambiando con su precio,
+// y una promo nueva nunca hereda su código.
+// La vendedora borra sola lo que está por aprobar; para lo demás hace falta la clave de administrador.
+function eliminarPromo(id, rol, claveAdmin) {
+  const promo = leerPromos().find((x) => x.promo_id === String(id || ""));
+  if (!promo) throw new Error("No existe esa promo");
+  if (promo.eliminada) return;                 // ya estaba: no pasa nada
+  if (rol !== "admin" && !promo.pendiente && rolDe(claveAdmin) !== "admin") {
+    throw new Error(claveAdmin ? "La clave de administrador no es correcta" : "Falta la clave de administrador para eliminar la promo");
+  }
+  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Promociones");
+  const fila = filaDe(hoja, "promo_id", promo.promo_id);
+  hoja.getRange(fila, columna(hoja, "activo")).setValue(false);
+  hoja.getRange(fila, columna(hoja, "eliminada")).setValue(true);
+}
+
+// >>> CALCULADORA DE PROMOS (este bloque es IGUAL en js/promos.js y en Codigo.gs)
+// Manzanita: juntamos en una mesa las prendas de la misma promo, de la más cara
+// a la más barata, y probamos cada una: ¿va suelta o entra en un trío?
+// Nos quedamos con la combinación en la que la clienta paga MENOS. Por eso:
+//  - si lleva 4, la que queda suelta va a su precio de siempre;
+//  - si lleva 6, salen 2 tríos;
+//  - si la promo saliera más cara que comprar suelto, no se aplica.
+//
+// lineas = [{ producto_id, cantidad, precio, normal }]
+//   precio = lo que cuesta suelta (el de oferta, si tiene) · normal = precio sin oferta
+// Devuelve:
+//   partes = las líneas ya con su precio final por unidad (una línea se puede partir en dos)
+//   promos = qué promo se usó, cuántas veces, cuánto ahorra y cuántas prendas faltan para otro trío
+function aplicarPromos(lineas, promos) {
+  const cent = (n) => Math.round(Number(n || 0) * 100);      // en céntimos, para no perder decimales
+  const partes = {};
+  const anotar = (i, precio, promo) => {
+    const k = [i, precio, promo ? promo.promo_id : ""].join("|");
+    if (!partes[k]) partes[k] = { i: i, cantidad: 0, precio: precio / 100, promo_id: promo ? promo.promo_id : "", promo: promo ? promo.nombre : "" };
+    partes[k].cantidad++;
+  };
+  const usadas = {};
+  const resumen = [];
+
+  promos.forEach((promo) => {
+    // 1. A la mesa: una ficha por UNIDAD (si lleva 2 iguales, son 2 fichas)
+    const mesa = [];
+    lineas.forEach((l, i) => {
+      if (usadas[i] || promo.productos.indexOf(String(l.producto_id)) === -1) return;
+      usadas[i] = true;
+      for (let n = 0; n < l.cantidad; n++) mesa.push({ i: i, suelta: cent(l.precio), normal: cent(l.normal) });
+    });
+    if (!mesa.length) return;
+    mesa.sort((a, b) => b.normal - a.normal || a.i - b.i);
+
+    // 2. Lo que se paga al poner una prenda en el lugar 0, 1 o 2 del trío
+    //    3x2: se pagan las dos primeras (las más caras) · 3xmonto: el monto, una vez por trío
+    const paga = (u, lugar) => (promo.tipo === "3x2" ? (lugar < 2 ? u.normal : 0) : (lugar === 2 ? cent(promo.monto) : 0));
+
+    // 3. De atrás para adelante: lo mínimo que se paga desde cada prenda
+    //    (minimo[k][lugar] = con "lugar" prendas ya puestas en el trío abierto)
+    const minimo = [];
+    minimo[mesa.length] = [0, Infinity, Infinity];           // no se vale dejar un trío a medias
+    for (let k = mesa.length - 1; k >= 0; k--) {
+      minimo[k] = [0, 1, 2].map((lugar) => Math.min(
+        mesa[k].suelta + minimo[k + 1][lugar],
+        paga(mesa[k], lugar) + minimo[k + 1][(lugar + 1) % 3]));
+    }
+
+    // 4. Recorremos la mesa siguiendo ese mínimo y armamos los tríos
+    let trio = [], veces = 0, ahorro = 0;
+    mesa.forEach((u, k) => {
+      const lugar = trio.length;
+      if (mesa[k].suelta + minimo[k + 1][lugar] === minimo[k][lugar]) { anotar(u.i, u.suelta, null); return; }
+      trio.push(u);
+      if (trio.length < 3) return;
+      // 5. Trío completo: la rebaja se reparte según el precio de cada prenda
+      const total = trio.reduce((s, x, lug) => s + paga(x, lug), 0);
+      const normal = trio.reduce((s, x) => s + x.normal, 0);
+      let queda = total;
+      trio.forEach((x, n) => {
+        const parte = n === 2 ? queda : Math.floor(total * x.normal / (normal || 1));   // la última se lleva el céntimo suelto
+        queda -= parte;
+        anotar(x.i, parte, promo);
+      });
+      veces++;
+      ahorro += trio.reduce((s, x) => s + x.suelta, 0) - total;
+      trio = [];
+    });
+    const sueltas = mesa.length - veces * 3;
+    resumen.push({ promo_id: promo.promo_id, nombre: promo.nombre, veces: veces, ahorro: ahorro / 100,
+      faltan: sueltas === 1 || sueltas === 2 ? 3 - sueltas : 0 });
+  });
+
+  // 6. Lo que no está en ninguna promo va a su precio
+  lineas.forEach((l, i) => { if (!usadas[i]) for (let n = 0; n < l.cantidad; n++) anotar(i, cent(l.precio), null); });
+  const lista = Object.keys(partes).map((k) => partes[k]).sort((a, b) => a.i - b.i);
+  return {
+    partes: lista, promos: resumen,
+    total: lista.reduce((s, p) => s + Math.round(p.precio * 100) * p.cantidad, 0) / 100,
+    ahorro: resumen.reduce((s, p) => s + Math.round(p.ahorro * 100), 0) / 100,
+  };
+}
+
+// ¿La promo corre ese día? Las fechas son textos "2026-12-28": se comparan como en un diccionario
+function promoVigente(promo, dia) {
+  return promo.activo === true && promo.desde <= dia && (!promo.hasta || dia <= promo.hasta);
+}
+// La promo en la que está esa prenda (o undefined). Regla de la tienda: una prenda
+// que está en una promo NO lleva otro descuento (ni oferta, ni liquidación, ni el
+// de la venta), aunque la clienta lleve solo 1 o 2.
+function promoDePrenda(id, promos) {
+  return promos.find((p) => p.productos.indexOf(String(id)) > -1);
+}
+// <<< FIN CALCULADORA DE PROMOS
+
 // ===================== AYUDANTES =====================
 // Busca la columna por su título. Si no existe, la crea al final (así podemos
 // agregar columnas nuevas como "fotos" sin tocar la hoja a mano).
@@ -228,6 +454,20 @@ function agregarFila(hoja, datos) {
 }
 
 // ===================== PRODUCTOS =====================
+// Los productos con su precio de HOY: si el precio especial ya venció (oferta_hasta quedó
+// atrás), se lee como si no lo tuviera. Así la preventa termina sola, sin que nadie la apague.
+function leerProductos() {
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const hoy = diaDe(new Date());
+  return leerPestana(libro, "Productos").map((p) => {
+    const v = p.oferta_hasta;
+    const hasta = v instanceof Date
+      ? Utilities.formatDate(v, libro.getSpreadsheetTimeZone(), "yyyy-MM-dd") : String(v || "").trim();
+    p.oferta_hasta = hasta;
+    if (hasta && hasta < hoy) { p.precio_oferta = ""; p.tipo_oferta = ""; p.oferta_hasta = ""; }
+    return p;
+  });
+}
 // Escribe en la hoja los cambios de UN producto y de sus tallas
 function guardarProducto(sobre) {
   const libro = SpreadsheetApp.getActiveSpreadsheet();
@@ -236,15 +476,25 @@ function guardarProducto(sobre) {
   if (fila === -1) throw new Error("No existe el producto " + sobre.id);
 
   // Lista blanca: el panel SOLO puede tocar estas columnas
-  const PERMITIDOS = ["nombre", "categoria", "descripcion", "precio", "precio_oferta", "tipo_oferta",
+  const PERMITIDOS = ["nombre", "categoria", "descripcion", "precio", "precio_oferta", "tipo_oferta", "oferta_hasta",
                       "visible", "destacado", "foto_url", "fotos", "costo"];
-  // tipo_oferta: "" = Oferta (la de siempre) · "liquidacion" = Liquidación (remate)
+  // tipo_oferta: "" = Oferta (la de siempre) · "preventa" = precio especial de lanzamiento, por unos días
+  //              "liquidacion" = Liquidación (remate)
   if (sobre.producto && "tipo_oferta" in sobre.producto) {
-    sobre.producto.tipo_oferta = sobre.producto.tipo_oferta === "liquidacion" ? "liquidacion" : "";
+    if (["liquidacion", "preventa"].indexOf(sobre.producto.tipo_oferta) === -1) sobre.producto.tipo_oferta = "";
+  }
+  // oferta_hasta: último día del precio especial ("2026-12-31"; vacío = sin fin). La preventa siempre lleva
+  if (sobre.producto && "oferta_hasta" in sobre.producto) {
+    const hasta = String(sobre.producto.oferta_hasta || "");
+    if (hasta && !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new Error("La fecha de fin no es válida");
+    if (!hasta && sobre.producto.tipo_oferta === "preventa") throw new Error("Elige hasta qué día dura la preventa");
+    sobre.producto.oferta_hasta = hasta;
   }
   PERMITIDOS.forEach((campo) => {
     if (sobre.producto && campo in sobre.producto) {
-      hojaP.getRange(fila, columna(hojaP, campo)).setValue(sobre.producto[campo]);
+      const celda = hojaP.getRange(fila, columna(hojaP, campo));
+      if (campo === "oferta_hasta") celda.setNumberFormat("@");     // texto: que la hoja no cambie la fecha
+      celda.setValue(sobre.producto[campo]);
     }
   });
 
@@ -327,7 +577,82 @@ function crearProducto(sobre) {
     agregarFila(hojaV, { producto_id: id, talla: v.talla, color: v.color, stock: Number(v.stock) || 0, precio: "" });
   });
 
+  // ----- 4. Queda en el cuaderno de ingresos -----
+  anotarIngresos((sobre.variantes || []).filter((v) => Number(v.stock) > 0).map((v) => ({
+    tipo: "Producto nuevo", producto_id: id, producto: p.nombre, talla: v.talla, color: v.color,
+    cantidad: Number(v.stock), stock_queda: Number(v.stock),
+    costo: p.costo === "" || p.costo === undefined ? "" : Number(p.costo),
+  })));
+
   return id;
+}
+
+// ===================== INGRESO DE MERCADERÍA =====================
+// Manzanita: el cuaderno de la puerta del almacén. Cada caja que llega se anota
+// (pestaña "Ingresos") y lo que trae se SUMA a lo que ya había en el colgador.
+// Sumar (y no "escribir el número nuevo") evita borrar una venta hecha hace un minuto.
+const TITULOS_INGRESOS = ["fecha", "ingreso_id", "tipo", "producto_id", "producto", "talla", "color",
+                          "cantidad", "stock_queda", "costo", "nota"];
+
+function anotarIngresos(filas) {
+  if (!filas.length) return;
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const hoja = libro.getSheetByName("Ingresos") || libro.insertSheet("Ingresos");
+  if (hoja.getLastRow() === 0) hoja.appendRow(TITULOS_INGRESOS);
+  const fecha = new Date();
+  filas.forEach((f) => agregarFila(hoja, Object.assign({ fecha: fecha }, f)));
+}
+
+// n = { ingreso_id, producto_id, items: [{ talla, color, cantidad }], costo, nota }
+// Devuelve las tallas y colores del producto con su stock ya actualizado.
+function ingresarMercaderia(n) {
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const producto = leerPestana(libro, "Productos").find((p) => String(p.id) === String(n && n.producto_id));
+  if (!producto) throw new Error("No existe ese producto");
+  const deEste = () => leerPestana(libro, "Variantes").filter((v) => String(v.producto_id) === String(producto.id));
+
+  // Si se cortó el internet y lo mandan otra vez, no se suma dos veces
+  if (!n.ingreso_id) throw new Error("Falta el código del ingreso");
+  if (leerPestana(libro, "Ingresos").some((x) => String(x.ingreso_id) === String(n.ingreso_id))) return deEste();
+
+  // Primero revisamos TODO; recién después tocamos la hoja
+  const items = (Array.isArray(n.items) ? n.items : []).slice(0, 100).map((i) => ({
+    talla: String(i.talla || "").trim() || "Única", color: String(i.color || "").trim(), cantidad: Number(i.cantidad),
+  }));
+  if (!items.length) throw new Error("Escribe cuántas prendas llegaron");
+  if (items.some((i) => Math.floor(i.cantidad) !== i.cantidad || i.cantidad < 1 || i.cantidad > 1000)) throw new Error("Cantidad inválida");
+  const conCosto = n.costo !== "" && n.costo !== undefined && n.costo !== null;
+  if (conCosto && !(Number(n.costo) >= 0)) throw new Error("Costo inválido");
+
+  // "negro" y "Negro " son el mismo color
+  const igual = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const hojaV = libro.getSheetByName("Variantes");
+  const cStock = columna(hojaV, "stock");
+  const anotadas = items.map((i) => {
+    const filas = hojaV.getDataRange().getValues();
+    const t = filas[0];
+    const k = filas.findIndex((f, x) => x > 0 && String(f[t.indexOf("producto_id")]) === String(producto.id) &&
+      igual(f[t.indexOf("talla")], i.talla) && igual(f[t.indexOf("color")], i.color));
+    let queda = i.cantidad;
+    if (k > -1) {
+      queda += Number(filas[k][cStock - 1]) || 0;
+      hojaV.getRange(k + 1, cStock).setValue(queda);
+    } else {
+      agregarFila(hojaV, { producto_id: producto.id, talla: i.talla, color: i.color, stock: queda, precio: "" });
+    }
+    return { ingreso_id: n.ingreso_id, tipo: "Reposición", producto_id: producto.id, producto: producto.nombre,
+      talla: i.talla, color: i.color, cantidad: i.cantidad, stock_queda: queda,
+      costo: conCosto ? Number(n.costo) : "", nota: String(n.nota || "").slice(0, 200) };
+  });
+  anotarIngresos(anotadas);
+
+  // Si esta vez costó distinto, el producto queda con el costo nuevo
+  // (las ventas ya hechas conservan el costo que tenían)
+  if (conCosto) {
+    const hojaP = libro.getSheetByName("Productos");
+    hojaP.getRange(filaDe(hojaP, "id", producto.id), columna(hojaP, "costo")).setValue(Number(n.costo));
+  }
+  return deEste();
 }
 
 // ===================== FIRMA PARA CLOUDINARY =====================
@@ -368,7 +693,8 @@ function firmarSubida(nombreFoto, carpeta) {
 // y todas comparten el mismo pedido_id (como los renglones de una boleta).
 const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla", "color",
   "cantidad", "precio", "costo", "estado", "fecha_pago", "cliente", "celular", "notas", "stock_descontado",
-  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento"];
+  "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento",
+  "promo_id", "promo", "precio_antes"];   // si entró en una promo: cuál, y cuánto costaba suelta
 
 // Descuento máximo (%) en una venta en tienda: la vendedora hasta 20, la dueña lo que quiera
 const DESCUENTO_MAX = { ayudante: 20, admin: 100 };
@@ -413,22 +739,31 @@ function registrarPedido(p) {
   const hoja = hojaPedidos();
   if (filaDe(hoja, "pedido_id", p.pedido_id) !== -1) return;   // ya estaba anotado
 
-  const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
+  const productos = leerProductos();
   const fecha = new Date();
-  items.forEach((item) => {
+  const prendas = items.map((item) => {
     const producto = productos.find((x) => x.id === item.producto_id);
     if (!producto) throw new Error("Producto inválido");
-    const precio = producto.precio_oferta !== "" && producto.precio_oferta < producto.precio
-      ? producto.precio_oferta : producto.precio;               // el precio lo pone la hoja, no la web
+    return { producto: producto, talla: String(item.talla || ""), color: String(item.color || ""),
+      cantidad: Math.min(Math.max(parseInt(item.cantidad, 10) || 1, 1), 10) };
+  });
+  // El precio lo pone la hoja, no la web (y las promos también)
+  const hoy = diaDe(fecha);
+  const promos = leerPromos().filter((x) => promoVigente(x, hoy));
+  const lista = prendas.map((x) => lineaDePromo(x, promos));
+  aplicarPromos(lista, promos).partes.forEach((parte) => {
+    const item = prendas[parte.i];
+    const producto = item.producto;
     agregarFila(hoja, {
       pedido_id: p.pedido_id,
       fecha: fecha,
       producto_id: producto.id,
       producto: producto.nombre,
-      talla: String(item.talla || "").slice(0, 10),
-      color: String(item.color || "").slice(0, 30),
-      cantidad: Math.min(Math.max(parseInt(item.cantidad, 10) || 1, 1), 10),
-      precio: precio,
+      talla: item.talla.slice(0, 10),
+      color: item.color.slice(0, 30),
+      cantidad: parte.cantidad,
+      precio: parte.precio,
+      promo_id: parte.promo_id, promo: parte.promo, precio_antes: parte.promo_id ? lista[parte.i].precio : "",
       costo: producto.costo === undefined ? "" : producto.costo,   // la hoja Pedidos es privada
       estado: "Nuevo",
       stock_descontado: false,
@@ -493,6 +828,13 @@ function actualizarPedido(sobre) {
 function precioDe(producto) {
   return producto.precio_oferta !== "" && producto.precio_oferta < producto.precio
     ? producto.precio_oferta : producto.precio;
+}
+
+// Una prenda del pedido, como la pide la calculadora de promos
+// (si está en una promo, su oferta no cuenta: va a precio normal)
+function lineaDePromo(i, promos) {
+  return { producto_id: i.producto.id, cantidad: i.cantidad, normal: i.producto.precio,
+    precio: promoDePrenda(i.producto.id, promos) ? i.producto.precio : precioDe(i.producto) };
 }
 
 // 89 con 10% → 80.10 (redondeado a céntimos)
@@ -568,7 +910,7 @@ function repartirDescuento(lineas, centavos) {
 }
 
 function crearVenta(sobre, rol) {
-  const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
+  const productos = leerProductos();
   const items = limpiarItems(sobre.items, productos);
   // Descuento en %: lo revisa el SERVIDOR (aunque alguien cambie el panel, no pasa del tope)
   const descuento = Number(sobre.descuento) || 0;
@@ -576,7 +918,9 @@ function crearVenta(sobre, rol) {
   if (descuento < 0 || descuento > tope) throw new Error("El descuento máximo es " + tope + "%");
   // ...o en SOLES (ej. prenda de S/ 59 a S/ 50 = S/ 9). El tope es el mismo % pero en plata.
   const soles = Number(sobre.descuento_soles) || 0;
-  const lista = items.map((i) => ({ precio: precioDe(i.producto), cantidad: i.cantidad }));
+  const hoy = diaDe(new Date());
+  const promos = leerPromos().filter((p) => promoVigente(p, hoy));
+  const lista = items.map((i) => lineaDePromo(i, promos));
   let precios = lista.map((l) => conDescuento(l.precio, descuento));
   if (soles) {
     if (descuento) throw new Error("Usa descuento en % o en soles, no los dos");
@@ -585,6 +929,19 @@ function crearVenta(sobre, rol) {
     if (soles < 0 || soles > topeSoles + 0.001) throw new Error("El descuento máximo es S/ " + topeSoles.toFixed(2) + " (" + tope + "%)");
     precios = repartirDescuento(lista, soles * 100);
   }
+  // Si hay alguna prenda en promo, la venta no lleva descuento (aunque no complete las 3)
+  const hayPromo = lista.some((l) => promoDePrenda(l.producto_id, promos));
+  if (hayPromo && (descuento || soles)) throw new Error("Hay una prenda en promo: no se junta con el descuento. Deja el descuento en 0");
+  const partes = hayPromo ? aplicarPromos(lista, promos).partes
+    : lista.map((l, n) => ({ i: n, cantidad: l.cantidad, precio: precios[n], promo_id: "", promo: "" }));
+  // El panel manda el total que vio la vendedora. Si ya no coincide (cambió un precio
+  // o terminó la promo), avisamos ANTES de anotar: no se cobra una cosa y se guarda otra
+  if (sobre.total_esperado !== undefined) {
+    const total = partes.reduce((s, x) => s + Math.round(x.precio * 100) * x.cantidad, 0) / 100;
+    if (Math.abs(total - Number(sobre.total_esperado)) > 0.009) {
+      throw new Error("El total cambió: ahora es S/ " + total.toFixed(2) + ". Revísalo y vuelve a registrar");
+    }
+  }
   const estado = sobre.estado === "Separado" ? "Separado" : "Pagado";
   if (METODOS_PAGO.indexOf(sobre.metodo_pago) === -1) throw new Error("Elige cómo pagó");
   revisarStock(items);
@@ -592,11 +949,13 @@ function crearVenta(sobre, rol) {
   const hoja = hojaPedidos();
   const id = codigoNuevo(hoja, "T");
   const fecha = new Date();
-  items.forEach((i, n) => {
+  partes.forEach((parte) => {
+    const i = items[parte.i];
     agregarFila(hoja, {
       pedido_id: id, fecha: fecha, producto_id: i.producto.id, producto: i.producto.nombre,
-      talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: i.cantidad,
-      precio: precios[n], descuento: soles ? "S/ " + soles.toFixed(2) : (descuento || ""),
+      talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: parte.cantidad,
+      precio: parte.precio, promo_id: parte.promo_id, promo: parte.promo,
+      precio_antes: parte.promo_id ? lista[parte.i].precio : "", descuento: soles ? "S/ " + soles.toFixed(2) : (descuento || ""),
       costo: i.producto.costo === undefined ? "" : i.producto.costo,
       estado: "Nuevo", stock_descontado: false, origen: "Tienda",
     });
@@ -632,9 +991,10 @@ function editarLineas(sobre) {
   if (base.estado === "Entregado" || base.estado === "Cancelado") {
     throw new Error("Un pedido " + base.estado + " ya no se puede cambiar");
   }
-  const productos = leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Productos");
+  const productos = leerProductos();
   const items = limpiarItems(sobre.items, productos);
   const descuenta = ESTADOS_SIN_STOCK.indexOf(base.estado) > -1;
+  const promosGuardadas = leerPromos();        // antes de borrar filas: si falla, no se pierde nada
 
   // 1. Revisamos ANTES de mover nada (contando lo que se va a devolver)
   if (descuenta) {
@@ -653,18 +1013,36 @@ function editarLineas(sobre) {
   // 4. Escribimos las nuevas con los mismos datos del pedido (clienta, estado, fechas...)
   const COMPARTIDOS = ["pedido_id", "fecha", "estado", "fecha_pago", "cliente", "celular", "notas",
     "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento"];
-  items.forEach((i) => {
-    // Si la prenda ya estaba en el pedido, conserva su precio y costo de ese momento
-    const igual = viejas.find((v) => String(v.datos.producto_id) === String(i.producto.id) &&
-      String(v.datos.talla) === i.talla && String(v.datos.color) === i.color);
+  const iguales = items.map((i) => viejas.find((v) => String(v.datos.producto_id) === String(i.producto.id) &&
+      String(v.datos.talla) === i.talla && String(v.datos.color) === i.color));
+  // Si la prenda ya estaba en el pedido, conserva su precio y costo de ese momento
+  // (si estaba en una promo, partimos de lo que costaba suelta y la promo se vuelve a calcular)
+  // Valen las promos del DÍA DEL PEDIDO y las que ya tenía (aunque hoy hayan
+  // terminado), menos las que esperan aprobación
+  const diaPedido = diaDe(base.fecha);
+  const yaTenia = viejas.map((v) => String(v.datos.promo_id || ""));
+  const promos = promosGuardadas.filter((p) =>
+    promoVigente(p, diaPedido) || (!p.pendiente && yaTenia.indexOf(p.promo_id) > -1));
+  const lista = items.map((i, n) => {
+    const antes = iguales[n] && iguales[n].datos;
+    const suelta = antes && antes.promo_id ? antes.precio_antes : antes && antes.precio;
+    const nueva = lineaDePromo(i, promos);
+    if (antes) nueva.precio = suelta;
+    // Una prenda nueva lleva el mismo descuento en % que tenía el pedido, salvo que esté en promo
+    // (si fue en soles, "S/ 9.00" no es número: la nueva va a precio normal)
+    else if (!promoDePrenda(i.producto.id, promos)) nueva.precio = conDescuento(nueva.precio, base.descuento);
+    return nueva;
+  });
+  // Un pedido que ya se cobró con descuento no arma tríos: no se juntan
+  aplicarPromos(lista, base.descuento ? [] : promos).partes.forEach((parte) => {
+    const i = items[parte.i], igual = iguales[parte.i];
     const fila = {};
     COMPARTIDOS.forEach((t) => { fila[t] = base[t] === undefined ? "" : base[t]; });
     Object.assign(fila, {
       producto_id: i.producto.id, producto: i.producto.nombre,
-      talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: i.cantidad,
-      // Una prenda nueva lleva el mismo descuento en % que tenía el pedido
-      // (si fue en soles, "S/ 9.00" no es número: la nueva va a precio normal)
-      precio: igual ? igual.datos.precio : conDescuento(precioDe(i.producto), base.descuento),
+      talla: i.talla.slice(0, 10), color: i.color.slice(0, 30), cantidad: parte.cantidad,
+      precio: parte.precio, promo_id: parte.promo_id, promo: parte.promo,
+      precio_antes: parte.promo_id ? lista[parte.i].precio : "",
       costo: igual ? igual.datos.costo : (i.producto.costo === undefined ? "" : i.producto.costo),
       stock_descontado: false,
     });

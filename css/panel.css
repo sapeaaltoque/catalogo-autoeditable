@@ -399,6 +399,7 @@
 .tablero__numero { display: inline-flex; align-items: center; }
 /* En pestañas, títulos y botones, el ícono va del color primario */
 .pestana .ico, .subtitulo .ico, .btn-secundario .ico, .campo .ico { color: var(--color-primario); }
+.pestana:focus-visible { outline: 2px solid var(--color-primario); outline-offset: 2px; }
 .pestana--activa .ico { color: var(--color-primario); }
 .btn-instalar .ico { color: inherit; }
 .aviso-costo .ico { color: inherit; }
@@ -485,7 +486,7 @@
 .fotos--centro { justify-content: center; }
 
 /* ===== Hover (solo PC con mouse): los botones "responden" al pasar el mouse ===== */
-.btn-principal, .btn-secundario, .item__mas, .categoria-fila button {
+.btn-principal, .pestana, .pestana .ico, .btn-secundario, .item__mas, .categoria-fila button {
   transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 @media (hover: hover) {
@@ -500,6 +501,10 @@
     color: var(--color-primario);
     box-shadow: 0 6px 14px rgba(0, 0, 0, 0.08);
   }
+  /* Pestañas Productos | Pedidos | Ventas (o Caja de hoy) */
+  .pestana:hover { color: var(--color-primario); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); transform: translateY(-1px); }
+  .pestana:not(.pestana--activa):hover { background: rgba(255, 255, 255, 0.75); }
+  .pestana:hover .ico { transform: scale(1.15); }
   .btn-icono:hover { transform: translateY(-2px) rotate(-8deg); }
   .item summary:hover .item__mas { transform: scale(1.1); }
   .categoria-fila button:hover { border-color: var(--color-primario); color: var(--color-primario); }
@@ -673,6 +678,13 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 /* ===== Ajustes del editor de prendas ===== */
 /* La fotito no se estira: siempre 48 × 48 */
 .boleta .linea-foto > .linea-foto__img { flex: 0 0 48px; }
+/* En el pedido la foto va más grande y se puede tocar para verla completa */
+.boleta .linea-foto > .linea-foto__img--grande { flex: 0 0 84px; height: 104px; padding: 0; cursor: zoom-in; }
+.linea-foto__img--grande:disabled { cursor: default; }
+.foto-grande { max-width: min(94vw, 640px); max-height: 94vh; padding: 0; border: none; border-radius: var(--radio-foto); background: var(--color-blanco); overflow: hidden; cursor: zoom-out; }
+.foto-grande::backdrop { background: rgba(0, 0, 0, .7); }
+.foto-grande img { display: block; max-width: 100%; max-height: 82vh; margin: auto; }
+.foto-grande p { margin: 0; padding: 12px 16px; text-align: center; font-size: 14px; font-family: var(--fuente); }
 .linea-editor__texto { display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0; }
 .linea-editor__texto .caja__detalle, .prendas-editor .caja__detalle { display: block; font-size: 12px; color: var(--color-gris); }
 .linea-editor__talla {
@@ -684,6 +696,7 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 }
 
 /* Botón "Nueva venta en tienda" (se ve igual que "Agregar producto nuevo") */
+.item--boton[hidden] { display: none; }
 .item--boton {
   display: flex; align-items: center; gap: 12px; width: 100%;
   padding: 12px 16px; font: inherit; text-align: left;
@@ -768,20 +781,22 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .color-acciones { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .color-acciones [hidden], .foto-color-btn[hidden] { display: none; }
 
-/* "Agregar producto nuevo": que se vea de lejos */
-#agregar { border-radius: 16px; overflow: visible; background: transparent; box-shadow: none; }
-#agregar > summary {
+/* "Ingreso de mercadería": que se vea de lejos */
+#abrir-ingreso {
   border: 2px solid var(--color-primario); border-radius: 16px; background: #fbf2f4;
   box-shadow: 0 6px 16px rgba(168, 92, 114, .22), 0 2px 4px rgba(0, 0, 0, .06);   /* sombra = "flotando" */
-  transition: transform .15s, box-shadow .15s, background .15s;
 }
-#agregar > summary:hover {
-  background: #f6e8ec; transform: translateY(-2px);
-  box-shadow: 0 10px 22px rgba(168, 92, 114, .28), 0 3px 6px rgba(0, 0, 0, .08);
-}
-#agregar > summary:active { transform: translateY(0) scale(.99); }
-#agregar[open] > summary { margin-bottom: 10px; }
-#agregar[open] > form { background: var(--color-blanco); border-radius: 16px; box-shadow: 0 2px 8px rgba(0, 0, 0, .05); }
+@media (hover: hover) { #abrir-ingreso:hover { background: #f6e8ec; } }
+.venta-dialogo > .venta-dialogo__caja > .editar { border-top: none; padding: 0; }
+.ingreso-lista { max-height: 38vh; margin: 8px 0; }
+#ingreso-inicio[hidden], #form-ingreso[hidden] { display: none; }
+#ingreso-inicio .btn-principal { margin: 0; }
+.ingreso-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-borde); font-size: 14px; }
+.ingreso-fila small { color: var(--color-gris); }
+.ingreso-fila input { width: 84px; font: inherit; font-size: 16px; padding: 8px; text-align: center; border: 1px solid var(--color-borde); border-radius: var(--radio-foto); }
+.ingreso-otra { margin-top: 8px; }
+.promo-fila__texto .promo-fila__ojo { color: var(--color-primario); font-weight: 700; }
+.botones-prenda { display: flex; flex-wrap: wrap; gap: 0 8px; }
 /* Ventanita de color: botones más abajo y "+ Agregar otra talla" más grande */
 #form-color .color-acciones { margin-top: 6px; }
 #form-color .color-acciones .btn-texto { font-size: 15px; font-weight: 600; padding: 6px 0; }
@@ -805,5 +820,36 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
   border: 1.5px solid var(--color-borde); border-radius: 999px; font-size: 14px; color: var(--color-texto); background: var(--color-blanco);
 }
 .tipo-oferta__opcion:has(input:checked) { border-color: var(--color-primario); background: #fbf2f4; font-weight: 600; }
+.tipo-oferta__opcion--pre:has(input:checked) { border-color: var(--color-preventa); background: #eef0f3; color: var(--color-preventa); }
 .tipo-oferta__opcion--liq:has(input:checked) { border-color: var(--color-liquidacion, #7A5470); background: #f3ecf1; color: var(--color-liquidacion, #7A5470); }
 .tipo-oferta__opcion:has(input:disabled) { cursor: default; opacity: .7; }
+
+/* ===== PROMOCIONES ===== */
+#nueva-promo[hidden], #promo-monto[hidden] { display: none; }
+.promo-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--color-borde); font-size: 14px; }
+.promo-fila__texto { flex: 1 1 200px; min-width: 0; }
+.promo-fila__texto small { display: block; font-size: 12px; color: var(--color-gris); }
+.promo-fila__estado { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--color-fondo); color: var(--color-gris); }
+.promo-fila--activa .promo-fila__estado { background: var(--color-primario); color: #fff; }
+.promo-fila .btn-texto { margin: 0; padding: 4px; width: auto; }
+#nueva-promo { margin-top: 12px; }
+.promo-prendas { max-height: 320px; overflow-y: auto; margin-top: 8px; border: 1px solid var(--color-borde); border-radius: var(--radio-foto); }
+.promo-prenda { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--color-borde); cursor: pointer; }
+.promo-prenda input { width: 20px; height: 20px; flex: 0 0 auto; accent-color: var(--color-primario); }
+.promo-prenda .linea-foto__img { flex: 0 0 48px; }
+.promo-prenda--ocupada { opacity: .6; }
+.promo-prenda .elegir__texto { min-width: 0; }
+.promo-mini { display: block; font-size: 11px; color: var(--color-primario); font-weight: 700; }
+/* El circulito de elegir no se estira (el .campo input de arriba lo ponía ancho) */
+.tipo-oferta input[type="radio"] { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--color-primario); }
+/* Promos por aprobar y la ventanita de la clave de administrador */
+.promo-globo { white-space: nowrap; margin-left: auto; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: #f5b301; color: #111; }
+.promo-globo[hidden], #clave-despues[hidden], #clave-nota[hidden] { display: none; }
+.promo-fila--por-aprobar .promo-fila__estado { background: #f5b301; color: #111; }
+
+/* Prenda en el panel de la vendedora: solo para mirar */
+.ver-prenda__fotos { display: flex; margin-top: 12px; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.ver-prenda__fotos .linea-foto__img { flex: 0 0 84px; height: 104px; padding: 0; cursor: zoom-in; }
+.ver-prenda__precio { margin: 12px 0 4px; font-size: 14px; }
+.ver-prenda__precio b { font-size: 18px; }
+.ver-prenda__agotada { opacity: .55; }

@@ -7,7 +7,7 @@
     <title>Sileliz.mas | Catálogo</title>
 
     <!-- La ficha de la tienda: va PRIMERO para pintar sus colores antes de dibujar -->
-    <script src="js/config.js?v=19"></script>
+    <script src="js/config.js?v=26"></script>
 
     <!-- 1. Letra Inter (la de Figma), desde Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,11 +15,11 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- 2. Estilos base de SapeaAlToque (iguales para todas las tiendas) -->
-    <!-- ?v=19: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=26: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=19">
+    <link rel="stylesheet" href="css/estilos.css?v=26">
     <!-- Look "boutique" (y piezas nuevas): va después para poder pisar lo de arriba -->
-    <link rel="stylesheet" href="css/estilo-boutique.css?v=19">
+    <link rel="stylesheet" href="css/estilo-boutique.css?v=26">
 
 </head>
 <body>
@@ -53,6 +53,8 @@
         <!-- 2.º nivel: las categorías del grupo elegido (Ropa → Vestidos, Jeans...) -->
         <nav id="subchips" class="chips chips--sub" aria-label="Subcategorías" hidden></nav>
         <p id="contador" class="contador"></p>
+        <!-- En "Promos": una franja por promo con el botón para elegir las 3 prendas -->
+        <div id="promo-franjas" class="promo-franjas" hidden></div>
     </section>
 
     <main id="catalogo">
@@ -92,6 +94,8 @@
             <div class="carrito__cuerpo">
                 <h2>Tu carrito</h2>
                 <div id="carrito-lista"></div>
+                <!-- Promos: lo que ahorra (3x2, 3 x monto) y cuánto le falta para completar otra -->
+                <div id="carrito-promos"></div>
                 <p id="carrito-total" class="carrito__total"></p>
                 <p class="carrito__nota">Se envía como un solo mensaje. La tienda te confirma disponibilidad y forma de pago.</p>
             </div>
@@ -117,6 +121,10 @@
     <footer>
         <p>&copy; <span id="pie-anio"></span> <span class="pie-tienda"></span>. Todos los derechos reservados.</p>
     </footer>
-    <script src="js/app.js?v=19"></script>
+    <!-- La calculadora de promos va antes: app.js la usa -->
+    <script src="js/promos.js?v=26"></script>
+    <!-- La ventana "Arma tu promo" (la misma que usa el panel) -->
+    <script src="js/armar.js?v=26"></script>
+    <script src="js/app.js?v=26"></script>
 </body>
 </html>
