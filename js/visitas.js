@@ -1,8 +1,8 @@
 // =====================================================================
 // ===== AGENDA TU VISITA =====
 // Manzanita: es el cuaderno de citas de la tienda. La clienta elige el día y la hora
-// aproximada, deja su nombre, y pasan dos cosas: se abre WhatsApp con el mensaje escrito
-// (como en los pedidos) y la visita aparece en el panel (pestaña Pedidos).
+// aproximada, deja su nombre, y la visita se anota en el panel (pestaña Pedidos).
+// Recién cuando quedó anotada se abre WhatsApp: si ese día no abren, no se manda nada.
 // Los días y horas salen de js/config.js (CONFIG.visitas). Sin esa ficha, no se muestra.
 // Los días sueltos que no abren los elige la administradora en el panel.
 // =====================================================================
@@ -15,7 +15,6 @@ if (CONFIG.visitas) {
   const lista = document.getElementById("visita-lista");
   let codigo = "";                 // uno por visita: si se corta el internet y reintenta, no se anota doble
 
-  let mensajeAbierto = "";         // el último mensaje que ya mandamos a WhatsApp (para no abrirlo dos veces)
   let cerrados = null;             // días que la tienda no abre (null = todavía no llegan)
 
   function traerCerrados() {
@@ -77,13 +76,13 @@ if (CONFIG.visitas) {
   document.getElementById("abrir-visita").addEventListener("click", () => {
     if (!lista.hidden || !codigo) {              // primera vez, o ya agendó una: hoja en blanco
       codigo = `V-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
-      mensajeAbierto = "";
       formulario.reset();
       llenarDias();
       formulario.hidden = false;
       lista.hidden = true;
     }
     error.hidden = true;
+    traerCerrados();             // por si acaban de marcar un día como cerrado
     ventana.showModal();
   });
   document.getElementById("visita-cerrar").addEventListener("click", () => ventana.close());
@@ -96,15 +95,8 @@ if (CONFIG.visitas) {
     boton.disabled = true;
     boton.textContent = "Agendando…";
     const visita = { visita_id: codigo, nombre: nombre.value.trim(), apellido: apellido.value.trim(), dia: dia.value, hora: hora.value, web: web.value };
-    // WhatsApp se abre AL TOQUE: si esperáramos a la hoja, el celular bloquearía la ventana
-    const mensaje = `Hola ${CONFIG.nombre}, soy ${visita.nombre} ${visita.apellido}. Quiero visitar la tienda el ${textoDia(visita.dia)}, a las ${textoHora(visita.hora)} aproximadamente.`;
-    const wa = `https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(mensaje)}`;
-    document.getElementById("visita-wa").href = wa;
-    if (mensaje !== mensajeAbierto) window.open(wa, "_blank", "noopener");
-    mensajeAbierto = mensaje;
     try {
-      // keepalive = termina de anotarla aunque la página se vaya a WhatsApp
-      const respuesta = await fetch(CONFIG.urlApi, { method: "POST", keepalive: true, body: JSON.stringify({ accion: "registrarVisita", visita }) });
+      const respuesta = await fetch(CONFIG.urlApi, { method: "POST", body: JSON.stringify({ accion: "registrarVisita", visita }) });
       const r = await respuesta.json();
       if (!r.ok) throw new Error(String(r.error || "").replace(/^Error: /, ""));
       // Solo decimos "agendada" cuando la hoja contestó que sí
@@ -112,14 +104,20 @@ if (CONFIG.visitas) {
       formulario.hidden = true;
       lista.hidden = false;
       lista.focus();
+      const mensaje = `Hola ${CONFIG.nombre}, soy ${visita.nombre} ${visita.apellido}. Agendé una visita a la tienda para el ${textoDia(visita.dia)}, a las ${textoHora(visita.hora)} aproximadamente.`;
+      const wa = document.getElementById("visita-wa");
+      wa.href = `https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(mensaje)}`;
+      // Intentamos abrirlo solo. Si el celular bloquea la ventana, queda el botón verde
+      const pestana = window.open(wa.href, "_blank");
+      if (pestana) pestana.opener = null;
     } catch (e) {
       if (/no abrimos/.test(e.message)) traerCerrados();
-      error.textContent = /^(Falta|Elige)/.test(e.message) ? `${e.message}.`
-        : "Tu visita todavía no quedó anotada en nuestra agenda. Si ya enviaste el mensaje de WhatsApp, te respondemos por ahí. Si no, revisa tu internet y toca el botón otra vez.";
+      error.textContent = /^(Falta|Elige)/.test(e.message) ? `${e.message}. Tu visita NO quedó agendada.`
+        : `Tu visita NO quedó agendada. Revisa tu internet y toca Agendar otra vez. Si sigue igual, escríbenos por WhatsApp al ${CONFIG.whatsapp.replace(/^51/, "")}.`;
       error.hidden = false;
     } finally {
       boton.disabled = false;
-      boton.textContent = "Agendar por WhatsApp";
+      boton.textContent = "Agendar visita";
     }
   });
 }

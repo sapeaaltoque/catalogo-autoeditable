@@ -24,7 +24,7 @@
     <!-- FIN de la tarjeta de presentación -->
 
     <!-- La ficha de la tienda: va PRIMERO para pintar sus colores antes de dibujar -->
-    <script src="js/config.js?v=31"></script>
+    <script src="js/config.js?v=32"></script>
 
     <!-- 1. Letra Inter (la de Figma), desde Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -32,12 +32,12 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- 2. Estilos base de SapeaAlToque (iguales para todas las tiendas) -->
-    <!-- ?v=31: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=32: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=31">
+    <link rel="stylesheet" href="css/estilos.css?v=32">
     <!-- Look "boutique" (y piezas nuevas): va después para poder pisar lo de arriba -->
-    <link rel="stylesheet" href="css/estilo-boutique.css?v=31">
-    <link rel="stylesheet" href="css/visitas.css?v=31">
+    <link rel="stylesheet" href="css/estilo-boutique.css?v=32">
+    <link rel="stylesheet" href="css/visitas.css?v=32">
 </head>
 <body>
     <header>
@@ -157,12 +157,13 @@
                     <!-- Casilla trampa para robots: una persona no la ve -->
                     <input class="visita__trampa" name="web" tabindex="-1" autocomplete="off" aria-hidden="true">
                     <p id="visita-error" class="visita__error" role="alert" hidden></p>
-                    <button id="visita-enviar" class="visita-boton" type="submit">Agendar por WhatsApp</button>
+                    <button id="visita-enviar" class="visita-boton" type="submit">Agendar visita</button>
                 </form>
                 <div id="visita-lista" tabindex="-1" hidden>
                     <h2>¡Visita agendada!</h2>
                     <p id="visita-resumen"></p>
-                    <p class="carrito__nota">¿No se abrió WhatsApp? <a id="visita-wa" target="_blank" rel="noopener">Ábrelo aquí</a> y envíanos el mensaje.</p>
+                    <p class="carrito__nota">Avísanos también por WhatsApp. Si no se abrió solo, toca el botón y envía el mensaje.</p>
+                    <a id="visita-wa" class="btn-whatsapp" target="_blank" rel="noopener">Avisar por WhatsApp</a>
                     <button id="visita-listo" class="visita-boton" type="button">Listo</button>
                 </div>
             </div>
@@ -179,12 +180,12 @@
         <p>&copy; <span id="pie-anio"></span> <span class="pie-tienda"></span>. Todos los derechos reservados.</p>
     </footer>
     <!-- La calculadora de promos va antes: app.js la usa -->
-    <script src="js/promos.js?v=31"></script>
+    <script src="js/promos.js?v=32"></script>
     <!-- La ventana "Arma tu promo" (la misma que usa el panel) -->
-    <script src="js/armar.js?v=31"></script>
+    <script src="js/armar.js?v=32"></script>
     <!-- La franja móvil de ofertas (app.js la llama al dibujar) -->
-    <script src="js/franja.js?v=31"></script>
-    <script src="js/app.js?v=31"></script>
-    <script src="js/visitas.js?v=31"></script>
+    <script src="js/franja.js?v=32"></script>
+    <script src="js/app.js?v=32"></script>
+    <script src="js/visitas.js?v=32"></script>
 </body>
 </html>
