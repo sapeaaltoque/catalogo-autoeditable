@@ -2059,14 +2059,14 @@ const diaLargo = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("es-PE", { 
 
 function dibujarCerrados() {
   const dias = cerrados.filter((d) => d >= diaPeru()).sort();       // los que ya pasaron no hacen falta
-  document.getElementById("cerrados-titulo").textContent = `Días que no abrimos${dias.length ? ` (${dias.length})` : ""}`;
+  document.getElementById("cerrados-cuenta").textContent = dias.length ? `${dias.length} ${dias.length === 1 ? "día" : "días"}` : "";
   document.getElementById("form-cerrado").elements.dia.min = diaPeru();
   document.getElementById("lista-cerrados").innerHTML = dias.map((d) => `
     <li class="visita-fila"><span>${esc(diaLargo(d))}</span><span class="visita-fila__botones"><button type="button" class="enlace-btn" data-abrir-dia="${esc(d)}">Quitar</button></span></li>`).join("");
 }
 
 async function guardarCerrado(dia, cerrado) {
-  const aviso = document.getElementById("visitas-guardado");
+  const aviso = document.getElementById("cerrados-guardado");
   const botones = document.querySelectorAll("#caja-cerrados button");
   botones.forEach((b) => { b.disabled = true; });          // un toque a la vez
   aviso.className = "guardado";

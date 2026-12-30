@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=58"></script>
+    <script src="js/config.js?v=59"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,10 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=58: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=59: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=58">
-    <link rel="stylesheet" href="css/panel.css?v=58">
+    <link rel="stylesheet" href="css/estilos.css?v=59">
+    <link rel="stylesheet" href="css/panel.css?v=59">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -118,16 +118,19 @@
                 <summary><span class="item__mas"><span data-ico="calendario"></span></span> <span class="item__nombre">Visitas agendadas</span> <span id="visitas-cuenta" class="visitas-cuenta"></span></summary>
                 <div class="editar">
                     <div id="lista-visitas"></div>
-                    <!-- Feriados y días sueltos sin atención: el catálogo deja de ofrecerlos -->
-                    <details id="caja-cerrados" class="baja solo-admin">
-                        <summary id="cerrados-titulo">Días que no abrimos</summary>
-                        <form id="form-cerrado" class="cerrado-form">
-                            <label class="campo">Día<input name="dia" type="date" required></label>
-                            <button class="btn-secundario" type="submit">Agregar</button>
-                        </form>
-                        <ul id="lista-cerrados" class="visita-lista"></ul>
-                    </details>
                     <p id="visitas-guardado" class="guardado" role="status"></p>
+                </div>
+            </details>
+            <!-- Feriados y días sueltos sin atención: el catálogo deja de ofrecerlos en "Agenda tu visita" -->
+            <details id="caja-cerrados" class="item item--agregar solo-admin">
+                <summary><span class="item__mas"><span data-ico="prohibido"></span></span> <span class="item__nombre">Días que no abrimos</span> <span id="cerrados-cuenta" class="visitas-cuenta"></span></summary>
+                <div class="editar">
+                    <form id="form-cerrado" class="cerrado-form">
+                        <label class="campo">Día<input name="dia" type="date" required></label>
+                        <button class="btn-secundario" type="submit">Agregar</button>
+                    </form>
+                    <ul id="lista-cerrados" class="visita-lista"></ul>
+                    <p id="cerrados-guardado" class="guardado" role="status"></p>
                 </div>
             </details>
             <div id="resumen-pedidos" class="tablero"></div>
@@ -434,9 +437,9 @@
         </div>
     </dialog>
 
-    <script src="js/iconos.js?v=58"></script>
-    <script src="js/promos.js?v=58"></script>
-    <script src="js/armar.js?v=58"></script>
-    <script src="js/panel.js?v=58"></script>
+    <script src="js/iconos.js?v=59"></script>
+    <script src="js/promos.js?v=59"></script>
+    <script src="js/armar.js?v=59"></script>
+    <script src="js/panel.js?v=59"></script>
 </body>
 </html>
