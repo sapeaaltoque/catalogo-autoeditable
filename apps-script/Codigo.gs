@@ -1,7 +1,8 @@
 // ===== SapeaAlToque API =====
 // doGet  → ENTREGA los productos (con sus variantes) a la web. Es público.
-// doPost → GUARDA. Casi todo pide clave; solo "registrarPedido" es público
-//          (lo usa el catálogo cuando una clienta toca "Pedir por WhatsApp").
+// doPost → GUARDA. Casi todo pide clave; solo son públicos "registrarPedido"
+//          (una clienta toca "Pedir por WhatsApp") y "registrarReclamo" (Libro de Reclamaciones)
+//          y "registrarVisita" (Agenda tu visita).
 
 // ===================== LEER (doGet) =====================
 function doGet(e) {
@@ -23,6 +24,11 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.hoja === "promociones") {
     const hoy = diaDe(new Date());
     return responder(leerPromos().filter((p) => promoVigente(p, hoy)));
+  }
+
+  // ...?hoja=cerrados → los días que la tienda no abre (para no ofrecerlos en "Agenda tu visita")
+  if (e && e.parameter && e.parameter.hoja === "cerrados") {
+    return responder(leerCerrados());
   }
 
   // 1. Leemos las dos pestañas con la MISMA receta (la función de abajo)
@@ -69,9 +75,20 @@ function doPost(e) {
   try {
     const sobre = JSON.parse(e.postData.contents);
 
-    // 0. La ÚNICA puerta sin clave: el catálogo anota un pedido nuevo
+    // 0. Puerta sin clave: el catálogo anota un pedido nuevo
     if (sobre.accion === "registrarPedido") {
       registrarPedido(sobre.pedido);
+      return responder({ ok: true });
+    }
+
+    // 0b. También sin clave: una clienta llena el Libro de Reclamaciones (reclamaciones.html)
+    if (sobre.accion === "registrarReclamo") {
+      return responder(registrarReclamo(sobre.reclamo));
+    }
+
+    // 0c. También sin clave: una clienta agenda su visita a la tienda
+    if (sobre.accion === "registrarVisita") {
+      registrarVisita(sobre.visita);
       return responder({ ok: true });
     }
 
@@ -115,7 +132,7 @@ function doPost(e) {
         // Al ayudante le llegan los pedidos SIN el costo (así no puede sacar la ganancia)
         if (rol !== "admin") filas.forEach((f) => { delete f.costo; });
         completarCobros();                   // solo escribe si hay ventas de antes de "Cobros"
-        return responder({ ok: true, pedidos: filas, cobros: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Cobros") });
+        return responder({ ok: true, pedidos: filas, cobros: leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Cobros"), visitas: leerVisitas(), cerrados: leerCerrados() });
       }
       case "crearVenta": {
         const repetida = ventaRepetida(sobre.intento);
@@ -126,6 +143,12 @@ function doPost(e) {
         return responder({ ok: true });
       case "actualizarPedido":
         actualizarPedido(sobre, rol);
+        return responder({ ok: true });
+      case "guardarCerrado":
+        guardarCerrado(sobre.dia, sobre.cerrado);
+        return responder({ ok: true, cerrados: leerCerrados() });
+      case "marcarVisita":
+        marcarVisita(sobre.visita_id, sobre.estado);
         return responder({ ok: true });
       case "anotarBoleta":
         return responder({ ok: true, boleta: anotarBoleta(sobre.cobro_id, sobre.boleta) });
@@ -161,7 +184,7 @@ function doPost(e) {
 // solo lo del día a día. Si CLAVE_AYUDANTE no existe, solo entra la dueña.
 // (La vendedora MIRA los productos y las promos, pero no los cambia. El stock
 //  igual se mueve solo cuando registra una venta o cambia un pedido)
-const SOLO_ADMIN = ["anotarBoleta", "guardarProducto", "firmarSubida", "agregarCategoria", "guardarPromo", "eliminarPromo",
+const SOLO_ADMIN = ["guardarCerrado", "anotarBoleta", "guardarProducto", "firmarSubida", "agregarCategoria", "guardarPromo", "eliminarPromo",
   "darDeBaja", "listarBajas", "guardarCategorias", "crearProducto", "ingresarMercaderia", "listarIngresos"];
 
 function rolDe(clave) {
@@ -1336,6 +1359,209 @@ function listarCostos() {
 
 function sinTildes(texto) {
   return String(texto).normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+// ===================== VISITAS A LA TIENDA =====================
+// Cada visita agendada es una fila en la pestaña "Visitas" (se crea sola con la primera).
+// Es PRIVADA: doGet nunca la entrega. Llega al panel junto con los pedidos.
+const TITULOS_VISITAS = ["visita_id", "fecha", "dia", "hora", "nombre", "apellido", "estado"];
+const ESTADOS_VISITA = ["Pendiente", "Llegó", "No llegó"];
+
+// PÚBLICO (sin clave): revisamos todo y cortamos los textos largos
+function registrarVisita(v) {
+  v = v || {};
+  if (v.web || !/^V-[A-Z0-9]{6,20}$/.test(String(v.visita_id))) throw new Error("Visita inválida");   // web = casilla trampa
+  const nombre = String(v.nombre || "").trim().slice(0, 40);
+  const apellido = String(v.apellido || "").trim().slice(0, 40);
+  if (!nombre) throw new Error("Falta tu nombre");
+  if (!apellido) throw new Error("Falta tu apellido");
+  const dia = String(v.dia), hora = String(v.hora);
+  const tope = new Date();
+  tope.setDate(tope.getDate() + 60);
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(dia) || dia < diaDe(new Date()) || dia > diaDe(tope)) throw new Error("Elige otro día");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) throw new Error("Elige la hora");
+  if (leerCerrados().indexOf(dia) > -1) throw new Error("Elige otro día: ese día no abrimos");
+
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let hoja = libro.getSheetByName("Visitas");
+  if (!hoja) {
+    hoja = libro.insertSheet("Visitas");
+    hoja.appendRow(TITULOS_VISITAS);
+    hoja.setFrozenRows(1);
+  }
+  // El ' de adelante = "esto es texto": la hoja no cambia el día ni la hora, y un "=..." no se vuelve fórmula
+  const datos = { dia: "'" + dia, hora: "'" + hora, nombre: "'" + nombre, apellido: "'" + apellido };
+  const fila = filaDe(hoja, "visita_id", v.visita_id);
+  if (fila !== -1) {                           // reintento: la misma visita, quizá con otra hora
+    Object.keys(datos).forEach((t) => hoja.getRange(fila, columna(hoja, t)).setValue(datos[t]));
+    return;
+  }
+  agregarFila(hoja, Object.assign({ visita_id: v.visita_id, fecha: new Date(), estado: "Pendiente" }, datos));
+}
+
+// ----- Días que la tienda no abre: pestaña "Cerrados" (se crea sola), una fila por día -----
+function leerCerrados() {
+  return leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Cerrados")
+    .map((f) => (f.dia instanceof Date ? diaDe(f.dia) : String(f.dia).replace(/^'/, "")));
+}
+
+// Solo administradora. cerrado = true lo anota, false lo quita
+function guardarCerrado(dia, cerrado) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(dia))) throw new Error("Elige el día");
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let hoja = libro.getSheetByName("Cerrados");
+  if (!hoja) {
+    hoja = libro.insertSheet("Cerrados");
+    hoja.appendRow(["dia"]);
+    hoja.setFrozenRows(1);
+  }
+  const i = leerCerrados().indexOf(dia);
+  if (cerrado && i === -1) hoja.appendRow(["'" + dia]);
+  if (!cerrado && i > -1) {
+    // Buscamos la fila mirando la hoja entera (por si quedó una fila vacía en medio)
+    const filas = hoja.getRange(1, 1, hoja.getLastRow(), 1).getValues();
+    for (let f = filas.length; f > 1; f--) {
+      const v = filas[f - 1][0];
+      if ((v instanceof Date ? diaDe(v) : String(v).replace(/^'/, "")) === dia) hoja.deleteRow(f);
+    }
+  }
+}
+
+function leerVisitas() {
+  const texto = (x) => String(x).replace(/^'/, "");
+  return leerPestana(SpreadsheetApp.getActiveSpreadsheet(), "Visitas").map((v) => ({
+    visita_id: v.visita_id, dia: v.dia instanceof Date ? diaDe(v.dia) : texto(v.dia), hora: texto(v.hora),
+    nombre: texto(v.nombre), apellido: texto(v.apellido), estado: v.estado }));
+}
+
+// Con clave (dueña o vendedora): ¿llegó o no llegó?
+function marcarVisita(id, estado) {
+  if (ESTADOS_VISITA.indexOf(estado) === -1) throw new Error("Estado inválido");
+  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Visitas");
+  const fila = hoja ? filaDe(hoja, "visita_id", id) : -1;
+  if (fila === -1) throw new Error("No encontré esa visita");
+  hoja.getRange(fila, columna(hoja, "estado")).setValue(estado);
+}
+
+// ===================== LIBRO DE RECLAMACIONES =====================
+// Cada reclamo es una fila en la pestaña "Reclamos" (se crea sola con el primero).
+// Es PRIVADA: tiene DNI y teléfono de clientas, y doGet nunca la entrega.
+// La tienda responde al correo de la clienta en máximo 15 días hábiles y anota
+// en la hoja las columnas "respuesta" y "fecha_respuesta". No borrar filas: la numeración es correlativa.
+//
+// Propiedades del script que usa:
+//   CORREO_RECLAMOS = a qué correo avisar cuando entra uno
+//   PROVEEDOR       = nombre legal, RUC y dirección (sale en la copia por correo)
+const TITULOS_RECLAMOS = ["numero", "fecha", "responder_hasta", "estado", "tipo", "nombre", "documento", "domicilio",
+  "telefono", "correo", "apoderado", "bien", "descripcion", "monto", "pedido_codigo", "detalle", "pedido_cliente",
+  "respuesta", "fecha_respuesta", "intento"];
+
+// Suma días de lunes a viernes. No conoce los feriados: como esos días no cuentan,
+// la fecha que sale es igual o ANTES del límite legal (nunca después).
+function sumarHabiles(fecha, dias) {
+  const f = new Date(fecha.getTime());
+  while (dias > 0) {
+    f.setDate(f.getDate() + 1);
+    if (f.getDay() !== 0 && f.getDay() !== 6) dias--;
+  }
+  return f;
+}
+
+// PÚBLICO (sin clave): revisamos todo y cortamos los textos largos
+function registrarReclamo(r) {
+  r = r || {};
+  if (r.web) throw new Error("Reclamo inválido");     // casilla trampa: solo la llenan los robots
+  const limpio = (campo, largo) => String(r[campo] === undefined || r[campo] === null ? "" : r[campo]).trim().slice(0, largo);
+  const d = {
+    tipo: limpio("tipo", 10), nombre: limpio("nombre", 120), documento: limpio("documento", 30),
+    domicilio: limpio("domicilio", 200), telefono: limpio("telefono", 20), correo: limpio("correo", 120),
+    apoderado: limpio("apoderado", 160), bien: limpio("bien", 10), descripcion: limpio("descripcion", 300),
+    monto: limpio("monto", 12), pedido_codigo: limpio("pedido_codigo", 20), detalle: limpio("detalle", 3000),
+    pedido_cliente: limpio("pedido_cliente", 1500), intento: limpio("intento", 40),
+  };
+  if (["Reclamo", "Queja"].indexOf(d.tipo) === -1) throw new Error("Elige si es reclamo o queja");
+  if (["Producto", "Servicio"].indexOf(d.bien) === -1) throw new Error("Elige producto o servicio");
+  ["nombre", "documento", "domicilio", "telefono", "descripcion", "detalle", "pedido_cliente", "intento"].forEach((c) => {
+    if (!d[c]) throw new Error("Falta llenar: " + c.replace("_", " "));
+  });
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(d.correo)) throw new Error("Revisa el correo");
+  if (d.monto && !/^\d+([.,]\d{1,2})?$/.test(d.monto)) throw new Error("Revisa el monto");
+
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let hoja = libro.getSheetByName("Reclamos");
+  if (!hoja) {
+    hoja = libro.insertSheet("Reclamos");
+    hoja.appendRow(TITULOS_RECLAMOS);
+    hoja.setFrozenRows(1);
+  }
+  TITULOS_RECLAMOS.forEach((t) => columna(hoja, t));
+  const anotados = leerPestana(libro, "Reclamos");
+
+  // Si se cortó el internet y mandó dos veces el MISMO, le devolvemos el número que ya tiene
+  const igual = anotados.find((x) => String(x.intento).replace(/^'/, "") === d.intento);
+  if (igual) return { ok: true, numero: numeroReclamo(igual.numero), fecha: textoFecha(igual.fecha), responder_hasta: textoFecha(igual.responder_hasta), correo_enviado: false };
+
+  const numero = anotados.reduce((mayor, x) => Math.max(mayor, Number(x.numero) || 0), 0) + 1;
+  const fecha = new Date();
+  const limite = sumarHabiles(fecha, 15);
+  // El ' de adelante le dice a la hoja "esto es texto": así un "=..." no se vuelve
+  // fórmula y un DNI que empieza con 0 no pierde el cero
+  const fila = { numero: numero, fecha: fecha, responder_hasta: limite, estado: "Pendiente" };
+  Object.keys(d).forEach((c) => { fila[c] = d[c] ? "'" + d[c] : ""; });
+  agregarFila(hoja, fila);
+
+  // El reclamo YA quedó anotado. Si el correo falla, no se pierde nada.
+  let enviado = false;
+  try { enviado = enviarReclamo(numero, fecha, limite, d); } catch (error) { console.error(error); }
+  return { ok: true, numero: numeroReclamo(numero), fecha: textoFecha(fecha), responder_hasta: textoFecha(limite), correo_enviado: enviado };
+}
+
+function numeroReclamo(n) { return ("000000" + n).slice(-6); }
+function textoFecha(f) { return Utilities.formatDate(new Date(f), "America/Lima", "dd/MM/yyyy"); }
+
+// La copia para la clienta y el aviso para la tienda. Devuelve true si salió la de la clienta.
+function enviarReclamo(numero, fecha, limite, d) {
+  const propiedades = PropertiesService.getScriptProperties();
+  const tienda = propiedades.getProperty("CORREO_RECLAMOS");
+  const nombre = SpreadsheetApp.getActiveSpreadsheet().getName().split(" - ").pop();   // "SapeaAltoque - Sileliz" → "Sileliz"
+  const hoja = [
+    "HOJA DE RECLAMACIÓN N.º " + numeroReclamo(numero),
+    "Fecha: " + textoFecha(fecha),
+    "Proveedor: " + (propiedades.getProperty("PROVEEDOR") || nombre), "",
+    "Tipo: " + d.tipo,
+    "Nombre: " + d.nombre,
+    "Documento: " + d.documento,
+    "Domicilio: " + d.domicilio,
+    "Teléfono: " + d.telefono,
+    "Correo: " + d.correo,
+    d.apoderado ? "Padre, madre o apoderado: " + d.apoderado : null, "",
+    d.bien + ": " + d.descripcion,
+    d.monto ? "Monto: S/ " + d.monto : null,
+    d.pedido_codigo ? "Código de pedido: " + d.pedido_codigo : null, "",
+    "Detalle:", d.detalle, "",
+    "Pedido del consumidor:", d.pedido_cliente, "",
+    "La formulación del reclamo no impide acudir a otras vías de solución de controversias ni es requisito previo para interponer una denuncia ante el INDECOPI.",
+    "El proveedor debe dar respuesta en un plazo no mayor a quince (15) días hábiles, improrrogable.",
+  ].filter((x) => x !== null).join("\n");
+
+  // Gmail deja mandar unos 100 correos al día: el aviso a la tienda va primero
+  if (tienda && MailApp.getRemainingDailyQuota() > 0) {
+    MailApp.sendEmail({ to: tienda, replyTo: d.correo, name: "Libro de Reclamaciones",
+      subject: d.tipo + " N.º " + numeroReclamo(numero) + ": responder hasta el " + textoFecha(limite), body: hoja });
+  }
+  if (MailApp.getRemainingDailyQuota() < 10) return false;
+  const copia = { to: d.correo, name: nombre, subject: nombre + ": copia de tu " + d.tipo.toLowerCase() + " N.º " + numeroReclamo(numero), body: hoja };
+  if (tienda) copia.replyTo = tienda;
+  MailApp.sendEmail(copia);
+  return true;
+}
+
+// Ejecútala UNA vez desde el editor (botón ▶ Ejecutar): Google pide el permiso para
+// mandar correos y te llega uno de prueba.
+function probarCorreo() {
+  const correo = PropertiesService.getScriptProperties().getProperty("CORREO_RECLAMOS");
+  if (!correo) throw new Error("Falta la propiedad CORREO_RECLAMOS");
+  MailApp.sendEmail(correo, "Libro de Reclamaciones: prueba", "Si lees esto, los avisos de reclamos ya funcionan.");
 }
 
 // Empaqueta cualquier dato como JSON para mandarlo de vuelta

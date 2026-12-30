@@ -884,3 +884,19 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .aviso-stock--falta { color: #b3261e; }
 .cantidad-mini button:disabled { opacity: .35; cursor: default; }
 .elegir__item:disabled { opacity: .8; color: inherit; cursor: default; }
+
+/* ===== Visitas agendadas ===== */
+.visitas-cuenta { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--color-primario); }
+.visita-lista { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.visita-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--color-borde); }
+.visita-fila > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.visita-fila small { display: block; font-size: 13px; color: var(--color-gris); }
+.visita-fila__botones { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.visita-fila__botones button { min-height: 40px; }
+.visita-fila__estado { font-size: 13px; font-weight: 700; }
+#lista-visitas .subtitulo::first-letter { text-transform: uppercase; }
+.cerrado-form { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.cerrado-form .campo { flex: 1; }
+.cerrado-form .btn-secundario { margin-top: 0; }
+#lista-cerrados span:first-child::first-letter { text-transform: uppercase; }
+#lista-cerrados span:first-child { display: block; }

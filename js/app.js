@@ -11,10 +11,8 @@ document.querySelector(".marca__nombre").textContent = CONFIG.nombre;
 document.querySelector(".eslogan").textContent = CONFIG.eslogan;
 document.getElementById("pie-anio").textContent = new Date().getFullYear();
 document.querySelector(".pie-tienda").textContent = CONFIG.nombre;
-if (CONFIG.anuncio) {
-  document.getElementById("anuncio").textContent = CONFIG.anuncio;
-  document.getElementById("anuncio").hidden = false;
-}
+// Mientras llegan los productos, la franja móvil pasa solo el mensaje fijo de la ficha
+dibujarFranjaMovil([]);
 
 // Franja de beneficios: íconos dibujados con líneas (SVG), sin imágenes
 const ICONOS = {
@@ -34,6 +32,39 @@ if (CONFIG.beneficios && CONFIG.beneficios.length) {
       <p>${b.texto}</p>
     </div>`).join("");
   caja.hidden = false;
+}
+
+// ===== PIE: INFORMACIÓN DE CONFIANZA =====
+// Manzanita: es el cartelito de la puerta (quiénes somos, dónde, a qué hora y qué pasa
+// si no te quedó). Cada bloque sale solo si la ficha trae ese dato.
+const ICONOS_REDES = {
+  instagram: '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><path d="M16.6 7.4h.01"/>',
+  facebook: '<path d="M14 21v-8h3l.5-3.5H14V7.6c0-1 .4-1.7 1.8-1.7h1.8V3c-.4 0-1.4-.1-2.5-.1-2.6 0-4.1 1.5-4.1 4.2v2.4H8V13h3v8"/>',
+  tiktok: '<path d="M13 4v11.2a3.3 3.3 0 1 1-3.3-3.3M13 4c.3 2.6 2 4.3 4.6 4.5"/>',
+};
+const bloquesPie = [];
+if (CONFIG.nosotros) bloquesPie.push(`<section><h2>Quiénes somos</h2><p>${CONFIG.nosotros}</p></section>`);
+if (CONFIG.direccion || (CONFIG.horario || []).length) {
+  const mapa = CONFIG.mapa || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CONFIG.direccion || "")}`;
+  bloquesPie.push(`<section><h2>Visítanos</h2>
+    ${CONFIG.direccion ? `<p>${CONFIG.direccion}<br><a href="${mapa}" target="_blank" rel="noopener">Ver en el mapa</a></p>` : ""}
+    <dl>${(CONFIG.horario || []).map(([dia, hora]) => `<div><dt>${dia}</dt><dd>${hora}</dd></div>`).join("")}</dl></section>`);
+}
+// El Libro de Reclamaciones va junto a los cambios (y lejos de los botones flotantes)
+if ((CONFIG.cambios || []).length || CONFIG.libro) {
+  bloquesPie.push(`<section><h2>Cambios y devoluciones</h2>
+    <ul>${(CONFIG.cambios || []).map((c) => `<li>${c}</li>`).join("")}</ul>
+    ${CONFIG.libro ? `<a class="libro-boton" href="reclamaciones.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/></svg>
+      Libro de Reclamaciones</a>` : ""}</section>`);
+}
+if ((CONFIG.redes || []).length) {
+  bloquesPie.push(`<section><h2>Síguenos</h2><div class="redes">${CONFIG.redes.map((r) =>
+    `<a href="${r.link}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS_REDES[r.icono] || ""}</svg>${r.nombre}</a>`).join("")}</div></section>`);
+}
+if (bloquesPie.length) {
+  document.getElementById("confianza").innerHTML = bloquesPie.join("");
+  document.getElementById("confianza").hidden = false;
 }
 
 // Botón flotante de WhatsApp: consulta general (no es un pedido, no se anota)
@@ -98,6 +129,7 @@ function pintarCatalogo(productos, filasCategorias, filasPromos) {
   if (grupoElegido === PROMOS && !promosConPrendas().some((p) => p.promo_id === categoriaElegida)) categoriaElegida = "Todo";
   dibujarChips();
   actualizarVitrina();
+  dibujarFranjaMovil(mensajesFranja());      // el letrero de ofertas (js/franja.js)
 
   // Link compartido (ej: ...?p=ZA01): abrimos ese producto directo (una sola vez)
   const idCompartido = new URLSearchParams(location.search).get("p");

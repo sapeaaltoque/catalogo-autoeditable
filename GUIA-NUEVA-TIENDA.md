@@ -25,6 +25,8 @@ que cambia es la **ficha** (`js/config.js`), la hoja de Google y las imágenes.
 - [ ] Sus colores (si no tiene, usa los de SapeaAlToque)
 - [ ] Lista de productos: nombre, categoría, precio, tallas, colores y stock
   (un Excel del sistema de la tienda sirve, como el de Sileliz)
+- [ ] Una o dos líneas de quiénes son, dirección, horario, links de redes y su política de cambios
+- [ ] Nombre legal, RUC y el correo donde recibirá los reclamos (Libro de Reclamaciones)
 - [ ] Fotos de los productos (las puede subir ella después desde el panel)
 
 ## 1. Copiar la hoja de Google (15 min)
@@ -33,7 +35,8 @@ que cambia es la **ficha** (`js/config.js`), la hoja de Google y las imágenes.
    - Nombre: `SapeaAltoque - NombreTienda`.
    - La copia se lleva también el Apps Script. 👍
 2. En la copia, **borra las filas de datos** (deja la fila 1 con los títulos) de:
-   Productos, Variantes, Pedidos, Equivalencias y Medidas (si existe).
+   Productos, Variantes, Pedidos, Equivalencias y Medidas (si existe). Si copió las pestañas
+   **Reclamos**, **Visitas** o **Cerrados**, bórralas completas: tienen datos personales de otras clientas.
 3. Pega los productos de la tienda nueva en **Productos** y sus tallas en **Variantes**.
    - Cada producto necesita un `id` corto (ej: `VE01`) y `visible` = VERDADERO.
    - Cada talla/color es una fila en Variantes con su `producto_id` y `stock`.
@@ -42,10 +45,12 @@ que cambia es la **ficha** (`js/config.js`), la hoja de Google y las imágenes.
 
 En la **copia** de la hoja: **Extensiones → Apps Script**.
 
-1. ⚙️ **Configuración del proyecto → Propiedades del script**. Revisa que estén estas 3
+1. ⚙️ **Configuración del proyecto → Propiedades del script**. Revisa que estén estas 5
    (si no se copiaron, créalas):
    - `CLAVE`: una clave **nueva** para esta dueña (nunca la de otra tienda).
    - `CLOUDINARY_KEY` y `CLOUDINARY_SECRET`: las mismas de la cuenta de SapeaAlToque.
+   - `CORREO_RECLAMOS`: el correo de esta tienda. `PROVEEDOR`: nombre legal, RUC y dirección.
+     Después elige la función `probarCorreo` y dale ▶ **Ejecutar** para autorizar los correos.
    - 🔒 Estas claves NUNCA van en el código, en GitHub ni en el chat.
 2. **Implementar → Nueva implementación** → tipo **App web**:
    - Ejecutar como: **Yo** · Quién tiene acceso: **Cualquier usuario**.
@@ -86,6 +91,9 @@ Es el ÚNICO archivo de código que se cambia. Cada línea tiene su explicación
 | `cloudinary.carpeta` | `"modatina"` | una carpeta por tienda |
 | `prefijoPedido` | `"MT"` | 1 a 3 letras: pedidos `MT-K3J9Q` |
 | `logo`, `favicon` | `"img/logo-modatina.png"` | pon las imágenes en `img/` |
+| `nosotros`, `direccion`, `mapa`, `horario`, `cambios`, `redes` | (mira los de Sileliz) | salen en el pie; `""` o `[]` = no se muestra |
+| `visitas` | `{ dias, horas }` | horas en que se puede agendar una visita; `null` = sin agenda. Los feriados se eligen en el panel |
+| `libro` | `{ razonSocial, ruc }` | datos legales del Libro de Reclamaciones; `null` = sin libro |
 | `colores` | `primario: "#0077FF"` | los de la tienda |
 
 Además, **3 cosas fuera de config.js** (son las que lee WhatsApp/Android antes que el código):

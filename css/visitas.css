@@ -1,0 +1,26 @@
+/* ===== AGENDA TU VISITA (js/visitas.js) =====
+   La franja con el botón y la ventana del formulario. Usa los colores de la tienda. */
+.visita-franja { max-width: 1200px; margin: 40px auto 0; padding: 0 16px; text-align: center; }
+.visita-franja[hidden], .visita [hidden] { display: none; }
+.visita-franja h2 { margin: 0 0 6px; font-family: var(--fuente-titulos); font-size: clamp(28px, 8vw, 36px); line-height: 1.1; }
+.visita-franja p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--color-gris); }
+.visita-boton {
+  min-height: 48px; padding: 12px 24px;
+  border: none; background: var(--color-texto); color: var(--color-blanco);
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.visita-boton:disabled { opacity: 0.6; cursor: wait; }
+.visita form .visita-boton, .visita #visita-lista .visita-boton { width: 100%; margin-top: 20px; }
+.visita label { display: block; margin-top: 14px; font-size: 14px; font-weight: 700; }
+.visita label input, .visita label select {
+  display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 10px 12px;
+  font: inherit; font-weight: 400; font-size: 16px;      /* 16px: el iPhone no hace zoom al tocar */
+  color: var(--color-texto); background: var(--color-blanco);
+  border: 1px solid var(--color-gris); border-radius: 2px;
+}
+.visita label select:disabled { opacity: 0.6; }
+.visita-boton:focus-visible, .visita input:focus-visible, .visita select:focus-visible { outline: 2px solid var(--color-primario); outline-offset: 2px; }
+.visita__trampa { position: absolute; left: -9999px; }
+.visita__error { margin: 14px 0 0; font-size: 14px; font-weight: 700; color: var(--color-primario); }
+#visita-lista:focus { outline: none; }
+@media (min-width: 640px) { .visita { max-width: 460px; } }

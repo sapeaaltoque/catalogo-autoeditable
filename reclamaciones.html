@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Libro de Reclamaciones</title>
+    <!-- Esta página es igual para todas las tiendas: los datos salen de js/config.js -->
+    <script src="js/config.js?v=27"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
+    <link rel="stylesheet" href="css/estilos.css?v=27">
+    <link rel="stylesheet" href="css/estilo-boutique.css?v=27">
+    <link rel="stylesheet" href="css/reclamaciones.css?v=27">
+</head>
+<body>
+    <main class="libro">
+        <a class="libro__volver" href="./">← Volver al catálogo</a>
+        <h1>Libro de Reclamaciones</h1>
+        <p class="libro__proveedor" id="proveedor"></p>
+
+        <form id="formulario">
+            <p>Conforme a lo establecido en el Código de Protección y Defensa del Consumidor, esta tienda cuenta con un Libro de Reclamaciones a tu disposición. Los campos con * son obligatorios.</p>
+
+            <fieldset>
+                <legend>1. Tus datos</legend>
+                <label>Nombre completo *<input name="nombre" required maxlength="120" autocomplete="name"></label>
+                <label>DNI, CE o pasaporte *<input name="documento" required maxlength="30"></label>
+                <label>Domicilio *<input name="domicilio" required maxlength="200" autocomplete="street-address"></label>
+                <label>Teléfono *<input name="telefono" type="tel" required maxlength="20" autocomplete="tel"></label>
+                <label>Correo *<input name="correo" type="email" required maxlength="120" autocomplete="email">
+                    <small>Aquí te llegará la respuesta.</small></label>
+                <label>Padre, madre o apoderado<input name="apoderado" maxlength="160">
+                    <small>Solo si eres menor de edad.</small></label>
+            </fieldset>
+
+            <fieldset>
+                <legend>2. Lo que compraste</legend>
+                <div class="libro__opciones" role="radiogroup" aria-label="Tipo de bien">
+                    <label><input type="radio" name="bien" value="Producto" required checked> Producto</label>
+                    <label><input type="radio" name="bien" value="Servicio"> Servicio</label>
+                </div>
+                <label>Descripción *<input name="descripcion" required maxlength="300" placeholder="Ej.: blusa blanca, talla XL"></label>
+                <label>Monto en soles<input name="monto" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" maxlength="12" placeholder="Ej.: 89.90" title="Solo números, por ejemplo 89.90"></label>
+                <label>Código de pedido<input name="pedido_codigo" maxlength="20">
+                    <small>Si lo tienes: está en tu mensaje de WhatsApp.</small></label>
+            </fieldset>
+
+            <fieldset>
+                <legend>3. Tu reclamo o queja</legend>
+                <div class="libro__opciones libro__opciones--columna" role="radiogroup" aria-label="Reclamo o queja">
+                    <label><input type="radio" name="tipo" value="Reclamo" required> <span><b>Reclamo:</b> no estás conforme con el producto o servicio.</span></label>
+                    <label><input type="radio" name="tipo" value="Queja"> <span><b>Queja:</b> tu malestar es por la atención, no por el producto o servicio.</span></label>
+                </div>
+                <label>¿Qué pasó? *<textarea name="detalle" required rows="5" maxlength="3000"></textarea></label>
+                <label>¿Qué solución pides? *<textarea name="pedido_cliente" required rows="3" maxlength="1500"></textarea></label>
+            </fieldset>
+
+            <!-- Casilla trampa para robots: una persona no la ve -->
+            <input class="libro__trampa" name="web" tabindex="-1" autocomplete="off" aria-hidden="true">
+
+            <p class="libro__legal">Usaremos tus datos solo para registrar y responder este reclamo.</p>
+            <p id="error" class="libro__error" role="alert" hidden></p>
+            <button id="enviar" class="libro__enviar" type="submit">Enviar</button>
+        </form>
+
+        <!-- La constancia: aparece cuando la tienda ya lo tiene anotado -->
+        <section id="constancia" hidden tabindex="-1">
+            <h2 id="constancia-titulo"></h2>
+            <p id="constancia-texto"></p>
+            <dl id="constancia-datos"></dl>
+            <h3>Observaciones y acciones adoptadas por el proveedor</h3>
+            <p class="libro__espacio"></p>
+            <button id="imprimir" class="libro__enviar" type="button">Imprimir o guardar en PDF</button>
+        </section>
+
+        <p class="libro__legal">La formulación del reclamo no impide acudir a otras vías de solución de controversias ni es requisito previo para interponer una denuncia ante el INDECOPI.</p>
+        <p class="libro__legal">El proveedor debe dar respuesta en un plazo no mayor a quince (15) días hábiles, improrrogable.</p>
+    </main>
+    <script src="js/reclamaciones.js?v=27"></script>
+</body>
+</html>

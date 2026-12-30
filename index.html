@@ -24,7 +24,7 @@
     <!-- FIN de la tarjeta de presentación -->
 
     <!-- La ficha de la tienda: va PRIMERO para pintar sus colores antes de dibujar -->
-    <script src="js/config.js?v=26"></script>
+    <script src="js/config.js?v=31"></script>
 
     <!-- 1. Letra Inter (la de Figma), desde Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -32,16 +32,14 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- 2. Estilos base de SapeaAlToque (iguales para todas las tiendas) -->
-    <!-- ?v=26: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=31: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=26">
+    <link rel="stylesheet" href="css/estilos.css?v=31">
     <!-- Look "boutique" (y piezas nuevas): va después para poder pisar lo de arriba -->
-    <link rel="stylesheet" href="css/estilo-boutique.css?v=26">
-
+    <link rel="stylesheet" href="css/estilo-boutique.css?v=31">
+    <link rel="stylesheet" href="css/visitas.css?v=31">
 </head>
 <body>
-    <!-- Franja de anuncio (la llena app.js con CONFIG.anuncio) -->
-    <p id="anuncio" class="anuncio" hidden></p>
     <header>
         <!-- Cabecera en 3 columnas: logo | nombre | (vacío, para que el nombre quede al centro) -->
         <div class="cabecera">
@@ -62,6 +60,13 @@
                  en el celular abre la ruedita/lista nativa del teléfono) -->
             <select id="selector-categoria" class="btn-categoria" aria-label="Categoría"></select>
         </div>
+    </div>
+
+    <!-- Franja móvil: promos, preventa, liquidación y ofertas de hoy + CONFIG.anuncio.
+         La llena js/franja.js sola; aquí no se escribe nada -->
+    <div id="anuncio" class="anuncio" role="region" aria-label="Ofertas y avisos" hidden>
+        <div class="anuncio__pista"></div>
+        <button type="button" class="anuncio__pausa" aria-label="Detener la franja"></button>
     </div>
 
     <!-- Chips de categoría (los dibuja app.js) + contador -->
@@ -132,16 +137,54 @@
     <!-- Avisito que aparece y se va solo ("✓ Agregado al carrito") -->
     <p id="aviso" class="aviso-flotante" role="status"></p>
 
+    <!-- AGENDA TU VISITA: la prende visitas.js si config.js trae "visitas" -->
+    <section id="visita-franja" class="visita-franja" hidden>
+        <h2>Ven a probártelo</h2>
+        <p>Dinos qué día y a qué hora vienes, y te esperamos en la tienda.</p>
+        <button id="abrir-visita" class="visita-boton" type="button">Agenda tu visita</button>
+    </section>
+    <dialog id="visita" class="detalle visita" aria-labelledby="visita-titulo">
+        <div class="detalle__caja">
+            <button id="visita-cerrar" class="detalle__cerrar" type="button" aria-label="Cerrar">&times;</button>
+            <div class="carrito__cuerpo">
+                <form id="form-visita">
+                    <h2 id="visita-titulo">Agenda tu visita</h2>
+                    <p id="visita-direccion" class="carrito__nota"></p>
+                    <label>Nombre<input name="nombre" required maxlength="40" autocomplete="given-name"></label>
+                    <label>Apellido<input name="apellido" required maxlength="40" autocomplete="family-name"></label>
+                    <label>Día<select name="dia" required></select></label>
+                    <label>Hora aproximada<select name="hora" required></select></label>
+                    <!-- Casilla trampa para robots: una persona no la ve -->
+                    <input class="visita__trampa" name="web" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <p id="visita-error" class="visita__error" role="alert" hidden></p>
+                    <button id="visita-enviar" class="visita-boton" type="submit">Agendar por WhatsApp</button>
+                </form>
+                <div id="visita-lista" tabindex="-1" hidden>
+                    <h2>¡Visita agendada!</h2>
+                    <p id="visita-resumen"></p>
+                    <p class="carrito__nota">¿No se abrió WhatsApp? <a id="visita-wa" target="_blank" rel="noopener">Ábrelo aquí</a> y envíanos el mensaje.</p>
+                    <button id="visita-listo" class="visita-boton" type="button">Listo</button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
     <!-- Franja de beneficios (la llena app.js con CONFIG.beneficios) -->
     <section id="beneficios" class="beneficios" aria-label="Por qué comprar aquí" hidden></section>
 
     <footer>
+        <!-- Información de confianza: quiénes somos, dirección, horario, cambios y redes
+             (la llena app.js con CONFIG; lo que esté vacío no sale) -->
+        <div id="confianza" class="confianza" hidden></div>
         <p>&copy; <span id="pie-anio"></span> <span class="pie-tienda"></span>. Todos los derechos reservados.</p>
     </footer>
     <!-- La calculadora de promos va antes: app.js la usa -->
-    <script src="js/promos.js?v=26"></script>
+    <script src="js/promos.js?v=31"></script>
     <!-- La ventana "Arma tu promo" (la misma que usa el panel) -->
-    <script src="js/armar.js?v=26"></script>
-    <script src="js/app.js?v=26"></script>
+    <script src="js/armar.js?v=31"></script>
+    <!-- La franja móvil de ofertas (app.js la llama al dibujar) -->
+    <script src="js/franja.js?v=31"></script>
+    <script src="js/app.js?v=31"></script>
+    <script src="js/visitas.js?v=31"></script>
 </body>
 </html>

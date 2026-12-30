@@ -28,10 +28,11 @@ const CONFIG = {
   // ----- Look del catálogo -----
   // "clasico" = tarjetas redondeadas con sombra (el de siempre)
   // "boutique" = estilo tienda de moda: fotos altas, sin bordes, letras finas,
-  //              franja de anuncio arriba y barra de color (colores.barra)
+  //              franja móvil de ofertas y barra de color (colores.barra)
   estilo: "boutique",
-  // Franja de arriba ("" = sin franja). Corto: se lee en el celular
-  anuncio: "Separa con el 50% · Envíos a todo el Perú",
+  // Mensaje fijo de la franja móvil (debajo del buscador). Las promos, preventas, liquidaciones
+  // y ofertas vigentes se agregan SOLAS: no las escribas aquí. "" = pasan solo las ofertas
+  anuncio: "Envíos a todo el Perú",
   // Letra de títulos (de Google Fonts). "" = la misma Inter de siempre
   fuenteTitulos: "Cormorant Garamond",
   // Forma de las fotos: "1:1" cuadrada o "3:4" alta (la de las tiendas de ropa)
@@ -58,6 +59,46 @@ const CONFIG = {
     { icono: "talla", titulo: "Tallas L a 3XL",        texto: "Más que una talla: moda pensada para ti." },
     { icono: "chat",  titulo: "Te asesoramos",         texto: "Escríbenos por WhatsApp y te ayudamos a elegir tu talla." },
   ],
+
+  // ----- Información de confianza (sale en el pie del catálogo) -----
+  // Lo que dejes en "" o [] no se muestra.
+  nosotros: "Somos una tienda pensada para chicas curvy de Trujillo y de todo el Perú. Estamos contigo desde septiembre de 2022, con tallas reales y buen trato.",
+  direccion: "Calle Obispo Guillermo Charun 324, San Andrés 1ra Etapa, Trujillo, La Libertad",
+  // Link de la ficha de la tienda en Google Maps ("" = el mapa busca la dirección)
+  mapa: "https://www.google.com/maps?cid=7842272205061051441",
+  horario: [
+    ["Domingo a jueves", "9:00 a. m. a 9:00 p. m."],
+    ["Viernes",          "9:00 a. m. a 5:00 p. m."],
+    ["Sábado",           "6:30 p. m. a 9:00 p. m."],
+  ],
+  // Ojo: no escribas solo "no hay devoluciones". INDECOPI lo sanciona, porque si la prenda
+  // vino fallada la clienta sí puede pedir su dinero (artículo 97 del Código de Consumo).
+  cambios: [
+    "Tienes hasta 3 días desde que recibes tu prenda para pedir un cambio.",
+    "En cambios por talla, modelo o gusto no hay devolución de dinero.",
+    "Si tu prenda llegó fallada o no es la que pediste, puedes elegir entre el arreglo, el cambio o la devolución de tu dinero.",
+  ],
+  // icono: "instagram", "facebook" o "tiktok"
+  redes: [
+    { icono: "instagram", nombre: "Instagram", link: "https://www.instagram.com/sileliz.mas/" },
+    { icono: "facebook",  nombre: "Facebook",  link: "https://www.facebook.com/profile.php?id=100086451437900" },
+    { icono: "tiktok",    nombre: "TikTok",    link: "https://www.tiktok.com/@sileliz.mas" },
+  ],
+  // Libro de Reclamaciones: los datos legales tal como salen en la ficha RUC (null = sin libro)
+  libro: { razonSocial: "Silvia Elizabeth Rengifo Cruz", ruc: "10714663246" },
+
+  // "Agenda tu visita": en qué horas puede venir la clienta cada día (null = sin agenda).
+  // 0 = domingo, 1 = lunes... 6 = sábado. Va en formato de 24 horas: "21:00" son las 9 de la noche.
+  // Si cambia el "horario" de arriba, cambia también esto. Un día que no esté = cerrado.
+  // Los feriados y días sueltos que no abren se eligen en el panel (Pedidos → Visitas agendadas).
+  visitas: {
+    dias: 14,                              // hasta cuántos días adelante se puede agendar
+    horas: {
+      0: ["09:00", "21:00"], 1: ["09:00", "21:00"], 2: ["09:00", "21:00"], 3: ["09:00", "21:00"], 4: ["09:00", "21:00"],
+      5: ["09:00", "17:00"],
+      6: ["18:30", "21:00"],
+    },
+  },
 
   // Días sin venderse para que una prenda cuente como "dormida" en el panel
   diasDormida: 90,

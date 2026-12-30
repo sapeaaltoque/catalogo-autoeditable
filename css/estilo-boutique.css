@@ -14,18 +14,58 @@
 .foto { aspect-ratio: var(--formato-foto, 1 / 1); overflow: hidden; }
 .foto img { width: 100%; height: 100%; object-fit: cover; }
 
-/* Franja de anuncio, arriba de todo */
+/* Franja móvil de ofertas, debajo del buscador (la llena js/franja.js) */
 .anuncio {
-  margin: 0;
-  padding: 8px 12px;
-  text-align: center;
-  font-size: 12px;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
+  display: flex;
+  align-items: stretch;
+  min-height: 48px;
+  font-size: 14px;
+  letter-spacing: 0.5px;
   background: var(--color-acento);
   color: var(--color-texto);
 }
 .anuncio[hidden] { display: none; }
+.anuncio__pista { flex: 1; min-width: 0; overflow: hidden; }      /* la "ventana" por donde pasa */
+.anuncio__tren { display: flex; width: max-content; height: 100%; animation: franja 30s linear infinite; }
+.anuncio__vagon, .anuncio__copia { display: flex; flex: none; }
+.anuncio__item {
+  display: block;
+  flex: none;
+  min-height: 48px;
+  padding: 0 28px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 48px;
+  letter-spacing: inherit;
+  white-space: nowrap;
+}
+button.anuncio__item { cursor: pointer; }
+.anuncio button:focus-visible { outline: 2px solid var(--color-texto); outline-offset: -4px; }
+/* Se corre justo un vagón (la mitad del tren) y vuelve a empezar: no se nota el corte */
+@keyframes franja { to { transform: translateX(-50%); } }
+.anuncio--quieta .anuncio__tren { animation-play-state: paused; }
+.anuncio--quieta .anuncio__pista { overflow-x: auto; scrollbar-width: none; }   /* detenida: se pasa con el dedo */
+@media (hover: hover) {
+  .anuncio__pista:hover .anuncio__tren { animation-play-state: paused; }
+  button.anuncio__item:hover { text-decoration: underline; text-underline-offset: 4px; }
+}
+/* Con teclado (Tab): se queda quieta desde el inicio para poder elegir */
+.anuncio__pista:has(:focus-visible) { overflow-x: auto; scrollbar-width: none; }
+.anuncio__pista:has(:focus-visible) .anuncio__tren { animation: none; }
+/* Botón para detenerla: ❚❚ o ▶ dibujados con bordes */
+.anuncio__pausa { flex: none; width: 44px; border: 0; background: none; color: inherit; cursor: pointer; display: grid; place-items: center; }
+.anuncio__pausa::before { content: ""; width: 9px; height: 11px; border: solid currentColor; border-width: 0 3px; opacity: 0.75; }
+.anuncio--quieta .anuncio__pausa::before { width: 0; height: 0; border-color: transparent transparent transparent currentColor; border-width: 6px 0 6px 10px; }
+/* Quien pidió "menos movimiento" en su celular la ve quieta y la pasa con el dedo */
+@media (prefers-reduced-motion: reduce) {
+  .anuncio__tren { animation: none; }
+  .anuncio__pista { overflow-x: auto; scrollbar-width: none; }
+  .anuncio__pausa { display: none; }
+}
+/* Al tocar un mensaje saltamos a los chips sin que los tape la barra del buscador */
+.filtros { scroll-margin-top: 72px; }
 
 /* Franja de beneficios (pago, envíos, tallas, asesoría) */
 .beneficios {
@@ -55,6 +95,43 @@
   .beneficios { grid-template-columns: repeat(4, 1fr); padding: 40px 24px; margin-top: 48px; }
   .beneficio__icono { width: 52px; height: 52px; }
 }
+
+/* Pie: información de confianza (quiénes somos, visítanos, cambios, redes) */
+.confianza {
+  display: grid;
+  gap: 28px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 28px 16px 12px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-texto);
+}
+.confianza[hidden] { display: none; }
+.confianza h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+footer .confianza section p { margin: 0 0 10px; padding: 0; }
+.confianza a { color: inherit; text-underline-offset: 3px; }
+.confianza ul { margin: 0; padding-left: 18px; }
+.confianza li + li { margin-top: 6px; }
+.confianza dl { margin: 0; }
+.confianza dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; max-width: 320px; }
+.confianza dd { margin: 0; }
+.redes { display: grid; justify-items: start; }
+.redes a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; }
+.redes svg, .libro-boton svg {
+  width: 24px; height: 24px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+}
+.libro-boton {
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 48px; margin-top: 12px; padding: 8px 14px;
+  border: 1px solid currentColor;
+  font-weight: 700; text-decoration: none;
+}
+@media (hover: hover) { .redes a:hover { text-decoration: underline; } .libro-boton:hover { background: var(--color-blanco); } }
+@media (min-width: 640px) { .confianza { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 960px) { .confianza { grid-template-columns: 1fr 1.25fr 1.25fr auto; gap: 36px; padding: 40px 24px 16px; } }
 
 /* "Ver más" reacciona al mouse igual que los chips */
 .ver-mas { transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease; }
@@ -203,4 +280,6 @@ body:has(.wa-flotante:not([hidden])) .aviso-flotante { bottom: 168px; }
   color: var(--color-texto);
 }
 .estilo-boutique .beneficios + footer { margin-top: 0; }
-.estilo-boutique footer p { margin: 0; padding: 20px 16px; }
+.estilo-boutique footer > p { margin: 0; padding: 20px 16px; }
+/* En el celular, espacio a la derecha para que los botones flotantes no tapen el texto */
+@media (max-width: 639px) { .confianza:not([hidden]) + p { padding: 20px 84px 20px 32px !important; text-align: left; } }

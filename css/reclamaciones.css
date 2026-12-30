@@ -1,0 +1,46 @@
+/* ===== LIBRO DE RECLAMACIONES (reclamaciones.html) =====
+   Usa los colores de la tienda (js/config.js). */
+.libro { display: block; max-width: 680px; margin: 0 auto; padding: 16px 16px 48px; font-size: 16px; line-height: 1.5; }
+.libro [hidden] { display: none; }
+.libro__volver { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.libro h1 { margin: 8px 0; font-family: var(--fuente-titulos); font-size: clamp(32px, 9vw, 44px); line-height: 1.1; }
+.libro__proveedor { margin: 0 0 20px; color: var(--color-gris); }
+.libro fieldset { margin: 28px 0 0; padding: 0; border: none; min-width: 0; }
+.libro legend { padding: 0; font-weight: 700; font-size: 18px; }
+.libro fieldset > label { display: block; margin-top: 16px; font-weight: 700; font-size: 14px; }
+.libro small { display: block; margin-top: 4px; font-weight: 400; font-size: 13px; color: var(--color-gris); }
+.libro fieldset > label > input, .libro textarea {
+  display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 10px 12px;
+  font: inherit; font-weight: 400; font-size: 16px;      /* 16px: el iPhone no hace zoom al tocar */
+  color: inherit; background: var(--color-blanco);
+  border: 1px solid var(--color-gris); border-radius: 2px;
+}
+.libro textarea { resize: vertical; }
+.libro input:focus-visible, .libro textarea:focus-visible, .libro button:focus-visible, .libro a:focus-visible { outline: 2px solid var(--color-primario); outline-offset: 2px; }
+.libro__opciones { display: flex; gap: 8px 24px; margin-top: 12px; }
+.libro__opciones--columna { flex-direction: column; }
+.libro__opciones label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.libro__opciones input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--color-primario); }
+.libro__trampa { position: absolute; left: -9999px; }
+.libro__legal { font-size: 13px; color: var(--color-gris); }
+.libro__error { padding: 12px; border: 1px solid var(--color-primario); color: var(--color-primario); font-weight: 700; }
+.libro__enviar {
+  width: 100%; min-height: 52px; margin-top: 8px;
+  border: none; background: var(--color-texto); color: var(--color-blanco);
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.libro__enviar:disabled { opacity: 0.6; cursor: wait; }
+.libro dl { margin: 20px 0; }
+.libro dt { margin-top: 10px; font-size: 13px; color: var(--color-gris); }
+.libro dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+#constancia:focus { outline: none; }
+#constancia h2 { margin: 0; }
+#constancia h3 { font-size: 14px; }
+.libro__espacio { min-height: 90px; border: 1px solid var(--color-borde); }
+
+@media print {
+  body { background: #fff; }
+  .libro { padding: 0; font-size: 12px; }
+  .libro__volver, #imprimir { display: none; }
+  .libro dt { margin-top: 5px; }
+}
