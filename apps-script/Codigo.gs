@@ -1365,7 +1365,7 @@ function sinTildes(texto) {
 // Cada visita agendada es una fila en la pestaña "Visitas" (se crea sola con la primera).
 // Es PRIVADA: doGet nunca la entrega. Llega al panel junto con los pedidos.
 const TITULOS_VISITAS = ["visita_id", "fecha", "dia", "hora", "nombre", "apellido", "estado"];
-const ESTADOS_VISITA = ["Pendiente", "Llegó", "No llegó"];
+const ESTADOS_VISITA = ["Pendiente", "Llegó", "No llegó", "Canceló"];   // Canceló = avisó que ya no viene
 
 // PÚBLICO (sin clave): revisamos todo y cortamos los textos largos
 function registrarVisita(v) {
@@ -1434,7 +1434,7 @@ function leerVisitas() {
     nombre: texto(v.nombre), apellido: texto(v.apellido), estado: v.estado }));
 }
 
-// Con clave (dueña o vendedora): ¿llegó o no llegó?
+// Con clave (dueña o vendedora): ¿llegó, no llegó o canceló?
 function marcarVisita(id, estado) {
   if (ESTADOS_VISITA.indexOf(estado) === -1) throw new Error("Estado inválido");
   const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Visitas");

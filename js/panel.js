@@ -2041,7 +2041,7 @@ function dibujarPedidos() {
 // =====================================================================
 // ===== VISITAS AGENDADAS =====
 // La clienta agenda desde el catálogo (js/visitas.js) y llega junto con los pedidos.
-// Desde el día de la visita aparecen los botones "Llegó" y "No llegó".
+// "Canceló" (avisó que ya no viene) se puede marcar siempre; "Llegó" y "No llegó", desde ese día.
 // =====================================================================
 let cerrados = [];           // días que la tienda no abre ("2027-01-01")
 let visitas = [];            // null = el Apps Script publicado todavía es el viejo
@@ -2050,7 +2050,7 @@ const horaVisita = (h) => new Date(`2000-01-01T${h}:00`).toLocaleTimeString("es-
 function visitaHTML(v, hoy) {
   const botones = v.estado !== "Pendiente"
     ? `<span class="visita-fila__estado">${esc(v.estado)}</span><button type="button" class="enlace-btn" data-visita="${esc(v.visita_id)}" data-pone="Pendiente">Cambiar</button>`
-    : v.dia <= hoy ? ["Llegó", "No llegó"].map((e) => `<button type="button" class="chip" data-visita="${esc(v.visita_id)}" data-pone="${e}">${e}</button>`).join("") : "";
+    : (v.dia <= hoy ? ["Llegó", "No llegó", "Canceló"] : ["Canceló"]).map((e) => `<button type="button" class="chip" data-visita="${esc(v.visita_id)}" data-pone="${e}">${e}</button>`).join("");
   return `<li class="visita-fila"><span><b>${esc(v.nombre)} ${esc(v.apellido)}</b><small>${v.estado === "Pendiente" ? "" : esc(diaCorto(v.dia)) + " · "}${esc(horaVisita(v.hora))}</small></span>
     <span class="visita-fila__botones">${botones}</span></li>`;
 }
@@ -2115,12 +2115,14 @@ function dibujarVisitas() {
   // Un título por día: "Hoy", "mié, 30 dic"...
   const dias = sinRepetir(pendientes.map((v) => v.dia));
   const historialAbierto = caja.querySelector("details")?.open;
-  const llegaron = marcadas.filter((v) => v.estado === "Llegó").length;
+  const resumen = [["Llegó", "llegó", "llegaron"], ["No llegó", "no llegó", "no llegaron"], ["Canceló", "canceló", "cancelaron"]]
+    .map(([e, una, varias]) => [marcadas.filter((v) => v.estado === e).length, una, varias])
+    .filter(([n]) => n).map(([n, una, varias]) => `${n} ${n === 1 ? una : varias}`).join(", ");
   caja.innerHTML = (dias.map((d) => `
     <p class="subtitulo">${d === hoy ? "Hoy" : esc(diaLargo(d))}${d < hoy ? " · falta marcar" : ""}</p>
     <ul class="visita-lista">${pendientes.filter((v) => v.dia === d).map((v) => visitaHTML(v, hoy)).join("")}</ul>`).join("")
     || `<p class="pedido__ayuda">No hay visitas pendientes. Aparecen aquí cuando una clienta toca "Agenda tu visita" en el catálogo.</p>`)
-    + (marcadas.length ? `<details class="baja" ${historialAbierto ? "open" : ""}><summary>Ya marcadas: ${llegaron} ${llegaron === 1 ? "llegó" : "llegaron"}, ${marcadas.length - llegaron} no</summary>
+    + (marcadas.length ? `<details class="baja" ${historialAbierto ? "open" : ""}><summary>Ya marcadas: ${resumen}</summary>
       <ul class="visita-lista">${marcadas.slice(0, 50).map((v) => visitaHTML(v, hoy)).join("")}</ul></details>` : "");
 }
 
@@ -2139,7 +2141,8 @@ document.getElementById("lista-visitas").addEventListener("click", async (evento
     dibujarVisitas();
   } else botones.forEach((b) => { b.disabled = false; });
   aviso.className = `guardado guardado--${r.ok ? "ok" : "error"}`;
-  aviso.textContent = r.ok ? "✓ Guardado." : r.error || "No se pudo guardar.";
+  aviso.textContent = r.ok ? "✓ Guardado."
+    : /Estado inválido/.test(r.error) ? "Falta publicar la versión nueva del Apps Script." : r.error || "No se pudo guardar.";
 });
 
 // Miniatura cuadrada de Cloudinary (la misma receta que en la lista de productos)
