@@ -74,7 +74,7 @@ const CONFIG = {
   // Ojo: no escribas solo "no hay devoluciones". INDECOPI lo sanciona, porque si la prenda
   // vino fallada la clienta sí puede pedir su dinero (artículo 97 del Código de Consumo).
   cambios: [
-    "Tienes hasta 3 días desde que recibes tu prenda para pedir un cambio.",
+    "Tienes hasta 3 días para pedir un cambio. En delivery y envíos a todo el Perú cuentan desde que recibes tu pedido; en compras en la tienda, desde que te entregamos la prenda.",
     "En cambios por talla, modelo o gusto no hay devolución de dinero.",
     "Si tu prenda llegó fallada o no es la que pediste, puedes elegir entre el arreglo, el cambio o la devolución de tu dinero.",
   ],
