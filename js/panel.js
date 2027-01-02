@@ -74,7 +74,9 @@ async function enviar(datos, clave = localStorage.getItem(BOLSILLO)) {
       method: "POST",
       body: JSON.stringify({ ...datos, clave }),
     });
-    return await r.json();
+    const respuesta = await r.json();
+    if (respuesta.error) respuesta.error = String(respuesta.error).replace(/^Error: /, "");
+    return respuesta;
   } catch (error) {
     return { ok: false, error: "Sin conexión. Intenta de nuevo." };
   }
@@ -1899,6 +1901,14 @@ document.querySelector(".pestanas").addEventListener("click", (evento) => {
 // =====================================================================
 const ESTADOS = ["Nuevo", "Separado", "Pagado", "Entregado", "Cancelado"];
 
+// Los estados que puede elegir cada quien. La vendedora solo va hacia adelante:
+// cancelar o devolver plata es de la administradora (el Apps Script también lo revisa).
+function estadosPara(p) {
+  if (esAdmin()) return ESTADOS;
+  if (p.estado === "Cancelado") return ["Cancelado"];
+  return ESTADOS.slice(ESTADOS.indexOf(p.estado)).filter((e) => e !== "Cancelado");
+}
+
 // ===== SEPARADOS: ayudantes de fechas =====
 // "2026-12-23" (lo que da <input type="date">) → fecha LOCAL de Lima.
 // Ojo: new Date("2026-12-23") la toma como hora de Londres y en Lima sale el 22.
@@ -1941,6 +1951,7 @@ function infoSeparado(p) {
 let pedidos = [];
 let filasPedidos = [];
 let cobros = [];             // pestaña "Cobros": una fila por cada pago (o devolución)
+let cambiosPedidos = [];     // pestaña "Cambios": quién cambió qué (solo le llega a la dueña)
 let hayCobros = true;        // false = el Apps Script publicado todavía es el viejo
 let estadoElegido = "Todos";
 
@@ -1957,11 +1968,23 @@ async function cargarPedidos() {
     document.getElementById("estado-pedidos").textContent = r.error || "No se pudieron traer los pedidos.";
     return;
   }
+  tomarPedidos(r);
+}
+
+// Después de guardar, la misma respuesta ya trae los pedidos al día: no hace falta
+// ir otra vez a la hoja (cada viaje son ~2 segundos). Si no los trae, se piden.
+function ponerAlDia(r) {
+  if (!Array.isArray(r.pedidos)) return cargarPedidos();
+  tomarPedidos(r);
+}
+
+function tomarPedidos(r) {
   // En la hoja hay UNA FILA POR PRENDA. Aquí juntamos las filas que tienen
   // el mismo pedido_id en una sola "boleta" con sus líneas.
   filasPedidos = r.pedidos;                    // las filas sueltas: las usa el reporte de Ventas
   cobros = r.cobros || [];
   hayCobros = Array.isArray(r.cobros);
+  cambiosPedidos = r.cambios || [];
   visitas = Array.isArray(r.visitas) ? r.visitas : null;
   cerrados = r.cerrados || [];
   const boletas = {};
@@ -2235,6 +2258,7 @@ function pedidoHTML(p) {
 
   // Sus pagos, uno por uno (adelanto, saldo, devolución...)
   const suyos = cobros.filter((c) => c.pedido_id === p.pedido_id);
+  const historia = cambiosPedidos.filter((c) => c.pedido_id === p.pedido_id);
   const cobrado = suyos.reduce((s, c) => s + Number(c.monto || 0), 0);
 
   return `
@@ -2259,6 +2283,8 @@ function pedidoHTML(p) {
           <li class="boleta__total"><span>Saldo por pagar</span><b>S/ ${sep.saldo.toFixed(2)}</b></li>` : ""}
         </ul>
         ${suyos.length ? `<ul class="boleta">${suyos.map((c) => `<li><span>${new Date(c.fecha).toLocaleDateString("es-PE", { day: "numeric", month: "short" })} · ${esc(c.tipo)}${c.metodo_pago ? " · " + esc(c.metodo_pago) : ""}</span><b>S/ ${Number(c.monto).toFixed(2)}</b></li>`).join("")}</ul>` : ""}
+        ${historia.length ? `<details class="historia"><summary>Historial de cambios (${historia.length})</summary><ul class="boleta">${historia.map((c) => `<li><span>${new Date(c.fecha).toLocaleString("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · <b>${esc(c.quien)}</b>
+          <small class="caja__detalle">${esc(String(c.cambio).replace(/^'/, ""))}</small></span></li>`).join("")}</ul></details>` : ""}
         ${editable(p) ? `<button type="button" class="btn-texto btn-cambiar-prendas" data-ed="abrir">${ico("carrito")} Cambiar prendas</button>` : ""}
         <div class="campos">
           <label class="campo">Cómo pagó
@@ -2266,7 +2292,7 @@ function pedidoHTML(p) {
           </label>
           <label class="campo">Estado
             <select name="estado">
-              ${ESTADOS.map((e) => `<option ${e === p.estado ? "selected" : ""}>${e}</option>`).join("")}
+              ${estadosPara(p).map((e) => `<option ${e === p.estado ? "selected" : ""}>${e}</option>`).join("")}
             </select>
           </label>
           <!-- Solo se ve cuando el estado es "Separado" -->
@@ -2275,7 +2301,7 @@ function pedidoHTML(p) {
               <input name="adelanto" type="number" min="0" step="0.01" inputmode="decimal" value="${adelantoInicial}">
             </label>
             <label class="campo">Paga hasta
-              <input name="fecha_limite" type="date" value="${limiteInicial}">
+              <input name="fecha_limite" type="date" value="${limiteInicial}" ${!esAdmin() && esSeparado ? "readonly" : ""}>
             </label>
           </div>
           <!-- Solo se ve al cancelar un pedido que ya tenía plata cobrada -->
@@ -2296,7 +2322,7 @@ function pedidoHTML(p) {
             <input name="notas" type="text" value="${esc(p.notas)}" placeholder="Ej: recoge el sábado, pagó por Yape">
           </label>
         </div>
-        <p class="pedido__ayuda">Al marcar <b>Separado</b> o <b>Pagado</b> las prendas salen del stock (ya no se ofrecen a otra clienta). Si lo <b>Cancelas</b>, vuelven. Al separar se propone la mitad del total y 7 días de plazo. Si la clienta da otro abono, escribe en Adelanto <b>todo lo que lleva pagado</b> y elige cómo pagó esta vez.</p>
+        <p class="pedido__ayuda">Al marcar <b>Separado</b> o <b>Pagado</b> las prendas salen del stock (ya no se ofrecen a otra clienta). ${esAdmin() ? "Si lo <b>Cancelas</b>, vuelven." : "Para cancelar, devolver plata, cambiar prendas ya cobradas o corregir la forma de pago, avisa a la administradora. Un separado pide mínimo la mitad y se guarda hasta 7 días."} Al separar se propone la mitad del total y 7 días de plazo. Si la clienta da otro abono, escribe en Adelanto <b>todo lo que lleva pagado</b> y elige cómo pagó esta vez.</p>
         <div class="botones">
           <button class="btn-principal" type="submit">Guardar</button>
           ${wa ? `<a class="btn-secundario" href="${wa}" target="_blank" rel="noopener">${ico("chat")} ${esSeparado ? "Recordarle" : "Escribirle"}</a>` : ""}
@@ -2365,14 +2391,13 @@ document.getElementById("lista-pedidos").addEventListener("submit", async (event
     mensaje.textContent = r.error || "No se pudo guardar.";
     return;
   }
-  // Volvemos a traer todo: así el stock y los números quedan al día
-  await cargarPedidos();
+  await ponerAlDia(r);
   const nuevo = document.querySelector(`form[data-pedido="${form.dataset.pedido}"]`);
   if (nuevo) {
     guardadoYCerrar(nuevo.closest(".pedido"), "✓ Pedido guardado.");
   }
   // Si cambió el stock: refrescamos los productos por detrás (conservando su costo)
-  if (cambios.estado !== "Nuevo") refrescarProductos();
+  if (cambios.estado !== "Nuevo") refrescarProductos().catch(() => {});
 });
 
 // Trae otra vez los productos (para ver el stock nuevo), conservando su costo
@@ -2937,7 +2962,8 @@ function opcionesPago(actual = "") {
 document.querySelector("#form-venta .select-pago").innerHTML = opcionesPago();
 
 // ¿Se pueden cambiar sus prendas? (entregado o cancelado: ya no)
-const editable = (p) => p.estado !== "Entregado" && p.estado !== "Cancelado";
+// La vendedora solo cambia un pedido Nuevo; si ya se cobró o separó, lo ve la administradora
+const editable = (p) => (esAdmin() ? p.estado !== "Entregado" && p.estado !== "Cancelado" : p.estado === "Nuevo");
 
 // Precio que paga la clienta (el de oferta si hay; en promo, el normal: no se junta con la oferta)
 function precioDeVenta(p) {
@@ -3145,8 +3171,8 @@ function dibujarVenta() {
   dibujarCobro();
 }
 
-// ----- Descuento: la vendedora hasta 20%, la dueña lo que quiera -----
-const topeDescuento = () => (esAdmin() ? 100 : 20);
+// ----- Descuento: la vendedora hasta 10%, la dueña lo que quiera -----
+const topeDescuento = () => (esAdmin() ? 100 : 10);
 const enSoles = () => formVenta.elements.tipo_descuento.value === "soles";
 
 // Descuento en SOLES: se reparte entre las prendas según su precio (igual que el Apps Script).
@@ -3338,7 +3364,8 @@ formVenta.addEventListener("submit", async (evento) => {
   dialogoVenta.close();
   soltarPedidoDelLink();
   mostrarVista("pedidos");                 // si vendió desde Productos, que vea su venta anotada
-  await Promise.all([cargarPedidos(), refrescarProductos()]);
+  refrescarProductos().catch(() => {});    // el stock nuevo llega por detrás, sin hacer esperar
+  await ponerAlDia(r);
   // El aviso va en la lista de pedidos, que es lo que queda a la vista
   const aviso = document.getElementById("estado-pedidos");
   aviso.innerHTML = r.repetida
@@ -3440,7 +3467,8 @@ document.getElementById("lista-pedidos").addEventListener("click", async (evento
     const mensaje = form.querySelector(".guardado");
     if (!edicion.lineas.length) {
       mensaje.className = "guardado guardado--error";
-      mensaje.textContent = "El pedido debe tener al menos una prenda. Si ya no quiere nada, márcalo como Cancelado.";
+      mensaje.textContent = esAdmin() ? "El pedido debe tener al menos una prenda. Si ya no quiere nada, márcalo como Cancelado."
+        : "El pedido debe tener al menos una prenda. Si ya no quiere nada, la administradora debe cancelarlo.";
       return;
     }
     boton.disabled = true;
@@ -3458,7 +3486,8 @@ document.getElementById("lista-pedidos").addEventListener("click", async (evento
     }
     const id = p.pedido_id;
     edicion = null;
-    await Promise.all([cargarPedidos(), refrescarProductos()]);
+    refrescarProductos().catch(() => {});
+    await ponerAlDia(r);
     const nuevo = document.querySelector(`form[data-pedido="${id}"]`);
     if (nuevo) {
       guardadoYCerrar(nuevo.closest(".pedido"), "✓ Prendas cambiadas. El stock ya se acomodó.");

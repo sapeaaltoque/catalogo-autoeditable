@@ -900,3 +900,10 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .cerrado-form .btn-secundario { margin-top: 0; }
 #lista-cerrados span:first-child::first-letter { text-transform: uppercase; }
 #lista-cerrados span:first-child { display: block; }
+
+/* La pregunta por la plata solo sale al cancelar algo ya cobrado */
+.devolver-campo[hidden] { display: none; }
+/* Historial de cambios de un pedido (solo la dueña) */
+.historia { margin-top: 10px; font-size: 13px; }
+.historia summary { cursor: pointer; color: var(--color-gris); }
+.historia .caja__detalle { display: block; font-size: 12px; color: var(--color-gris); }
