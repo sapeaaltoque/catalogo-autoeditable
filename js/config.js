@@ -90,7 +90,7 @@ const CONFIG = {
   // "Agenda tu visita": en qué horas puede venir la clienta cada día (null = sin agenda).
   // 0 = domingo, 1 = lunes... 6 = sábado. Va en formato de 24 horas: "21:00" son las 9 de la noche.
   // Si cambia el "horario" de arriba, cambia también esto. Un día que no esté = cerrado.
-  // Los feriados y días sueltos que no abren se eligen en el panel (Pedidos → Visitas agendadas).
+  // Los feriados y días sueltos que no abren se eligen en el panel (Visitas → Días que no abrimos).
   visitas: {
     dias: 14,                              // hasta cuántos días adelante se puede agendar
     horas: {

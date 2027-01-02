@@ -7,6 +7,14 @@
 // En el HTML: <span data-ico="caja"></span> se reemplaza al cargar.
 // =====================================================================
 const ICONOS_PANEL = {
+  inicio: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.500 10v10h13V10M10 20v-6h4v6"/>',
+  categorias: '<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>',
+  lapiz: '<path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z"/><path d="M13.500 7l3.500 3.500"/>',
+  persona: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-6 7.500-6s6.500 2 7.500 6"/>',
+  enviar: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
+  descargar: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  imprimir: '<path d="M7 9V4h10v5M7 17H4V9h16v8h-3"/><rect x="7" y="14" width="10" height="6"/>',
+  flecha: '<path d="M9 5l7 7-7 7"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
   caja: '<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
   boleta: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',

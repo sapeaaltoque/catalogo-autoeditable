@@ -158,6 +158,9 @@ function doPost(e) {
         return responder({ ok: true });
       case "anotarBoleta":
         return responder({ ok: true, boleta: anotarBoleta(sobre.cobro_id, sobre.boleta) });
+      case "enviarComprobante":
+        enviarComprobante(sobre.cobro_id, sobre.correo, rol);
+        return responder({ ok: true });
       case "darDeBaja":
         return responder({ ok: true, stock: darDeBaja(sobre.baja) });
       case "listarBajas":
@@ -193,7 +196,8 @@ function doPost(e) {
 // solo lo del día a día. Si CLAVE_AYUDANTE no existe, solo entra la dueña.
 // (La vendedora MIRA los productos y las promos, pero no los cambia. El stock
 //  igual se mueve solo cuando registra una venta o cambia un pedido)
-const SOLO_MIRAR = ["probarClave", "listarPedidos", "listarCostos", "listarPromos", "listarBajas", "listarIngresos", "firmarSubida"];
+const SOLO_MIRAR = ["probarClave", "listarPedidos", "listarCostos", "listarPromos", "listarBajas", "listarIngresos", "firmarSubida",
+  "enviarComprobante"];      // manda un correo, no cambia ventas: no hace cola
 const SOLO_ADMIN = ["guardarCerrado", "anotarBoleta", "guardarProducto", "firmarSubida", "agregarCategoria", "guardarPromo", "eliminarPromo",
   "darDeBaja", "listarBajas", "guardarCategorias", "crearProducto", "ingresarMercaderia", "listarIngresos"];
 
@@ -513,6 +517,10 @@ function agregarFilas(hoja, lista) {
   if (faltan > 0) hoja.insertRowsAfter(hoja.getMaxRows(), faltan);
   hoja.getRange(desde, 1, lista.length, titulos.length)
     .setValues(lista.map((datos) => titulos.map((t) => (t in datos ? sinFormula(datos[t]) : ""))));
+  // Las fechas se ven con su hora (antes la hoja mostraba solo el día)
+  titulos.forEach((t, c) => {
+    if (lista[0][t] instanceof Date) hoja.getRange(desde, c + 1, lista.length, 1).setNumberFormat("dd/mm/yyyy hh:mm");
+  });
 }
 
 // ===================== PRODUCTOS =====================
@@ -813,7 +821,15 @@ const TITULOS_PEDIDOS = ["pedido_id", "fecha", "producto_id", "producto", "talla
   "cantidad", "precio", "costo", "estado", "fecha_pago", "cliente", "celular", "notas", "stock_descontado",
   "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento",
   "promo_id", "promo", "precio_antes",    // si entró en una promo: cuál, y cuánto costaba suelta
-  "intento"];                             // código del envío: evita anotar dos veces la misma venta
+  "intento",                              // código del envío: evita anotar dos veces la misma venta
+  "comprobante",                          // qué pidió la clienta: "Boleta" o "Nota de venta"
+  "entrega",                              // cómo la recibe: recojo en tienda, delivery o envío nacional
+  "nombre_venta", "descuento_prenda"];    // si en esa venta se le cambió el nombre o se le rebajó solo a esa prenda
+
+// Solo queda ANOTADO: la boleta se sigue emitiendo en KeyFacil
+const COMPROBANTES = ["Boleta", "Nota de venta"];
+const YA_ENTREGADO = ["Entregado", "Cancelado"];
+const ENTREGAS = ["Recojo en tienda", "Delivery", "Envío nacional"];
 
 // Tope de letras de una talla o un color. El pedido los guarda COMPLETOS: si se cortaran,
 // no se encontraría la prenda para bajar o devolver su stock
@@ -919,7 +935,20 @@ function actualizarPedido(sobre, rol) {
   if (filas.length === 0) throw new Error("No existe el pedido " + sobre.pedido_id);
   const base = filas[0].datos;
 
-  const PERMITIDOS = ["estado", "cliente", "celular", "notas", "adelanto", "fecha_limite", "metodo_pago"];
+  const PERMITIDOS = ["estado", "cliente", "celular", "notas", "adelanto", "fecha_limite", "metodo_pago", "comprobante", "entrega"];
+  if ("comprobante" in cambios) {
+    // La vendedora lo elige al cobrar un pedido web; una vez anotado, solo lo cambia la administradora
+    if (rol !== "admin" && textoDe(base.comprobante) && cambios.comprobante !== textoDe(base.comprobante)) {
+      throw new Error("Solo la administradora puede cambiar el comprobante de una venta");
+    }
+    if (cambios.comprobante !== "" && COMPROBANTES.indexOf(cambios.comprobante) === -1) throw new Error("Elige boleta o nota de venta");
+  }
+  if ("entrega" in cambios) {
+    if (cambios.entrega !== "" && ENTREGAS.indexOf(cambios.entrega) === -1) throw new Error("Elige cómo se entrega");
+    if (rol !== "admin" && YA_ENTREGADO.indexOf(base.estado) > -1 && cambios.entrega !== textoDe(base.entrega)) {
+      throw new Error("Este pedido ya se cerró: solo la administradora puede cambiar cómo se entregó");
+    }
+  }
   if ("metodo_pago" in cambios && cambios.metodo_pago !== "" &&
       METODOS_PAGO.indexOf(cambios.metodo_pago) === -1) throw new Error("Método de pago inválido");
   if ("estado" in cambios && ESTADOS_PEDIDO.indexOf(cambios.estado) === -1) throw new Error("Estado inválido");
@@ -1173,6 +1202,45 @@ function anotarBoleta(cobroId, numero) {
   return boleta;
 }
 
+// Manda a la clienta el resumen de su compra, con un PDF. Todo sale de la HOJA, no de lo
+// que diga el panel: nadie puede mandar a nombre de la tienda un monto inventado.
+// No es la boleta electrónica (esa la emite KeyFacil) y el correo lo dice.
+function enviarComprobante(cobroId, correo, rol) {
+  const para = String(correo || "").trim();
+  if (para.length > 100 || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(para)) throw new Error("Revisa el correo");
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const cobros = leerPestana(libro, "Cobros");
+  const cobro = cobros.find((c) => String(c.cobro_id) === String(cobroId));
+  if (!cobro || !(Number(cobro.monto) > 0)) throw new Error("No existe ese cobro");
+  const lineas = leerPestana(libro, "Pedidos").filter((f) => String(f.pedido_id) === String(cobro.pedido_id));
+  if (!lineas.length || lineas[0].estado === "Cancelado") throw new Error("Esa venta está anulada");
+  if (MailApp.getRemainingDailyQuota() < 10) throw new Error("Por hoy ya no se pueden mandar más correos. Envíalo por WhatsApp");
+
+  const t = (x) => String(x === undefined ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const plata = (cent) => "S/ " + (cent / 100).toFixed(2);
+  const tienda = libro.getName().split(" - ").pop();
+  const total = lineas.reduce((s, f) => s + aCentavos(f.precio) * (Number(f.cantidad) || 1), 0);
+  const saldo = total - cobradoDe(cobro.pedido_id, cobros);
+  const fila = (a, b, fuerte) => "<tr" + (fuerte ? ' style="font-weight:bold"' : "") + '><td style="padding:6px 0">' + a + '</td><td align="right">' + b + "</td></tr>";
+  const titulo = lineas[0].comprobante === "Nota de venta" && !cobro.boleta ? "Nota de venta" : "Resumen de compra";
+  const html = '<div style="font-family:Arial,sans-serif;max-width:480px;color:#3B3638"><h2>' + t(tienda) + "</h2><h3>" + titulo + " " + t(cobro.pedido_id) + "</h3><p>" +
+    Utilities.formatDate(new Date(cobro.fecha), "America/Lima", "dd/MM/yyyy HH:mm") + (lineas[0].cliente ? "<br>Clienta: " + t(lineas[0].cliente) : "") +
+    (lineas[0].entrega ? "<br>Entrega: " + t(lineas[0].entrega) : "") +
+    (cobro.boleta ? "<br>Boleta electrónica: " + t(cobro.boleta) : "") + '</p><table width="100%" style="border-collapse:collapse">' +
+    lineas.map((f) => {
+      const nombre = String(f.nombre_venta || "").replace(/^'/, "") || f.producto;
+      const cantidad = Number(f.cantidad) || 1;
+      return fila(t([cantidad + " x " + nombre, f.talla, f.color].filter((x) => x !== "").join(" · ")), plata(aCentavos(f.precio) * cantidad));
+    }).join("") + fila("Total", plata(total), true) +
+    (aCentavos(cobro.monto) !== total ? fila(t(cobro.tipo), plata(aCentavos(cobro.monto))) : "") +
+    (saldo > 0 ? fila("Saldo por pagar", plata(saldo), true) : "") + fila("Pagó con", t(cobro.metodo_pago)) +
+    "</table><p>¡Gracias por tu compra!</p><p><small>Este documento no es una boleta electrónica.</small></p></div>";
+  MailApp.sendEmail({ to: para, name: tienda, subject: tienda + ": " + titulo.toLowerCase() + " " + cobro.pedido_id, htmlBody: html,
+    body: titulo + " " + cobro.pedido_id + ". Total: " + plata(total) + ". Este documento no es una boleta electrónica.",
+    attachments: [Utilities.newBlob(html, "text/html", "resumen.html").getAs("application/pdf").setName(tienda + "-" + cobro.pedido_id + ".pdf")] });
+  anotarCambio(cobro.pedido_id, "resumen enviado a " + para, rol);
+}
+
 // ===================== VENTA EN TIENDA y CAMBIAR PRENDAS =====================
 // Precio que paga la clienta según la hoja (el de oferta si hay)
 function precioDe(producto) {
@@ -1200,8 +1268,34 @@ function limpiarItems(items, productos) {
     if (!producto) throw new Error("No existe el producto " + item.producto_id);
     const cantidad = Math.floor(Number(item.cantidad));
     if (!(cantidad >= 1 && cantidad <= 50)) throw new Error("Cantidad inválida en " + producto.nombre);
-    return { producto: producto, talla: String(item.talla || ""), color: String(item.color || ""), cantidad: cantidad };
+    return { producto: producto, talla: String(item.talla || ""), color: String(item.color || ""), cantidad: cantidad,
+      nombre: nombreEnVenta(item.nombre, producto), descuento: item.descuento, descuento_soles: item.descuento_soles };
   });
+}
+
+// El nombre que se escribió para ESA venta ("" = el de siempre). La prenda de verdad
+// (producto_id y producto) se guarda igual: cambiar el nombre no esconde qué se vendió
+function nombreEnVenta(nombre, producto) {
+  const limpio = String(nombre || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return limpio === String(producto.nombre).trim() ? "" : limpio;
+}
+
+// Descuento de UNA prenda, en % o en soles por unidad. Revisa el tope y devuelve
+// { precio, texto }, o null si no tiene
+function rebajaDePrenda(item, precio, tope) {
+  const porcentaje = Number(item.descuento) || 0;
+  const soles = Number(item.descuento_soles) || 0;
+  if (!porcentaje && !soles) return null;
+  if (porcentaje && soles) throw new Error("Usa descuento en % o en soles, no los dos");
+  if (porcentaje) {
+    if (porcentaje < 0 || porcentaje > tope) throw new Error("El descuento máximo por prenda es " + tope + "%");
+    return { precio: conDescuento(precio, porcentaje), texto: porcentaje + "% c/u" };
+  }
+  const cent = Math.round(precio * 100), rebaja = Math.round(soles * 100), maximo = Math.floor(cent * tope / 100);
+  if (rebaja < 0 || rebaja > maximo) {
+    throw new Error(item.producto.nombre + ": el descuento máximo es S/ " + (maximo / 100).toFixed(2) + " (" + tope + "%)");
+  }
+  return rebaja ? { precio: (cent - rebaja) / 100, texto: "S/ " + (rebaja / 100).toFixed(2) + " c/u" } : null;
 }
 
 // ¿Alcanza el stock? "extra" = lo que se va a devolver antes (al cambiar prendas)
@@ -1280,17 +1374,22 @@ function crearVenta(sobre, rol) {
   const hoy = diaDe(new Date());
   const promos = leerPromos().filter((p) => promoVigente(p, hoy));
   const lista = items.map((i) => lineaDePromo(i, promos));
-  let precios = lista.map((l) => conDescuento(l.precio, descuento));
+  // Cada prenda lleva UN solo descuento: el suyo, o el general de la venta. Así nunca
+  // se suman y el tope no se puede pasar juntando los dos
+  const propias = items.map((i, n) => rebajaDePrenda(i, lista[n].precio, tope));
+  const libres = lista.map((l, n) => n).filter((n) => !propias[n]);
+  if ((descuento || soles) && !libres.length) throw new Error("Cada prenda ya tiene su descuento. Deja el descuento general en 0");
+  const precios = lista.map((l, n) => (propias[n] ? propias[n].precio : conDescuento(l.precio, descuento)));
   if (soles) {
     if (descuento) throw new Error("Usa descuento en % o en soles, no los dos");
-    const subCent = lista.reduce((s, l) => s + Math.round(l.precio * 100) * l.cantidad, 0);
+    const subCent = libres.map((n) => lista[n]).reduce((s, l) => s + Math.round(l.precio * 100) * l.cantidad, 0);
     const topeSoles = Math.floor(subCent * tope / 100) / 100;
     if (soles < 0 || soles > topeSoles + 0.001) throw new Error("El descuento máximo es S/ " + topeSoles.toFixed(2) + " (" + tope + "%)");
-    precios = repartirDescuento(lista, soles * 100);
+    repartirDescuento(libres.map((n) => lista[n]), soles * 100).forEach((precio, k) => { precios[libres[k]] = precio; });
   }
   // Si hay alguna prenda en promo, la venta no lleva descuento (aunque no complete las 3)
   const hayPromo = lista.some((l) => promoDePrenda(l.producto_id, promos));
-  if (hayPromo && (descuento || soles)) throw new Error("Hay una prenda en promo: no se junta con el descuento. Deja el descuento en 0");
+  if (hayPromo && (descuento || soles || propias.some((x) => x))) throw new Error("Hay una prenda en promo: no se junta con el descuento. Deja el descuento en 0");
   const partes = hayPromo ? aplicarPromos(lista, promos).partes
     : lista.map((l, n) => ({ i: n, cantidad: l.cantidad, precio: precios[n], promo_id: "", promo: "" }));
   // El panel manda el total que vio la vendedora. Si ya no coincide (cambió un precio
@@ -1301,6 +1400,10 @@ function crearVenta(sobre, rol) {
       throw new Error("El total cambió: ahora es S/ " + total.toFixed(2) + ". Revísalo y vuelve a registrar");
     }
   }
+  const comprobante = String(sobre.comprobante || "");
+  if (comprobante && COMPROBANTES.indexOf(comprobante) === -1) throw new Error("Elige boleta o nota de venta");
+  const entrega = String(sobre.entrega || "");
+  if (entrega && ENTREGAS.indexOf(entrega) === -1) throw new Error("Elige cómo se entrega");
   const estado = sobre.estado === "Separado" ? "Separado" : "Pagado";
   if (METODOS_PAGO.indexOf(sobre.metodo_pago) === -1) throw new Error("Elige cómo pagó");
   if (estado === "Separado") {
@@ -1331,6 +1434,8 @@ function crearVenta(sobre, rol) {
       cliente: texto(sobre.cliente), celular: texto(sobre.celular), notas: texto(sobre.notas),
       fecha_pago: separado ? "" : fecha, fecha_separado: separado ? fecha : "",
       adelanto: separado ? Number(sobre.adelanto) || 0 : "", fecha_limite: separado ? texto(sobre.fecha_limite) : "",
+      comprobante: comprobante, entrega: entrega, descuento_prenda: propias[parte.i] ? propias[parte.i].texto : "",
+      nombre_venta: i.nombre ? "'" + i.nombre : "",      // la comilla: que "1/2" no se vuelva fecha
     };
   });
   // La venta nace ya Pagada o Separada: baja el stock, se anota la boleta y el cobro
@@ -1340,6 +1445,8 @@ function crearVenta(sobre, rol) {
   const cobro = separado ? aCentavos(sobre.adelanto)
     : partes.reduce((s, x) => s + Math.round(x.precio * 100) * x.cantidad, 0);
   if (cobro > 0) anotarCobro(id, separado ? "Adelanto" : "Venta", cobro, sobre.metodo_pago, rol, fecha);
+  // Si le cambiaron el nombre a una prenda, queda en el historial que ve la administradora
+  anotarCambio(id, items.filter((i) => i.nombre).map((i) => "nombre en la venta: " + i.producto.nombre + " → " + i.nombre).join(" · "), rol);
   return id;
 }
 
@@ -1376,7 +1483,7 @@ function editarLineas(sobre, rol) {
   }
   // 2. Armamos las filas nuevas con los mismos datos del pedido (clienta, estado, fechas...)
   const COMPARTIDOS = ["pedido_id", "fecha", "estado", "fecha_pago", "cliente", "celular", "notas",
-    "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento", "intento"];
+    "adelanto", "fecha_limite", "fecha_cancelado", "fecha_separado", "metodo_pago", "origen", "descuento", "intento", "comprobante", "entrega"];
   const iguales = items.map((i) => viejas.find((v) => String(v.datos.producto_id) === String(i.producto.id) &&
       String(v.datos.talla) === i.talla && String(v.datos.color) === i.color));
   // Si la prenda ya estaba en el pedido, conserva su precio y costo de ese momento
@@ -1398,7 +1505,7 @@ function editarLineas(sobre, rol) {
     return nueva;
   });
   // Un pedido que ya se cobró con descuento no arma tríos: no se juntan
-  const nuevas = aplicarPromos(lista, base.descuento ? [] : promos).partes.map((parte) => {
+  const nuevas = aplicarPromos(lista, base.descuento || viejas.some((v) => v.datos.descuento_prenda) ? [] : promos).partes.map((parte) => {
     const i = items[parte.i], igual = iguales[parte.i];
     const fila = {};
     COMPARTIDOS.forEach((t) => { fila[t] = base[t] === undefined ? "" : base[t]; });
@@ -1408,6 +1515,8 @@ function editarLineas(sobre, rol) {
       precio: parte.precio, promo_id: parte.promo_id, promo: parte.promo,
       precio_antes: parte.promo_id ? lista[parte.i].precio : "",
       costo: igual ? igual.datos.costo : (i.producto.costo === undefined ? "" : i.producto.costo),
+      nombre_venta: igual && igual.datos.nombre_venta ? "'" + String(igual.datos.nombre_venta).replace(/^'/, "") : "",
+      descuento_prenda: igual && igual.datos.descuento_prenda || "",
       stock_descontado: false,
     });
     return fila;

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>Panel administrativo</title>
-    <script src="js/config.js?v=63"></script>
+    <script src="js/config.js?v=67"></script>
 
     <!-- PWA: la "ficha" de la app (nombre, ícono, colores) para poder instalarla -->
     <link rel="manifest" href="panel.webmanifest">
@@ -19,10 +19,11 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
 
     <!-- Mismos estilos y tema que el catálogo + lo propio del panel -->
-    <!-- ?v=63: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
+    <!-- ?v=67: "número de versión". Cuando cambies un .css o .js, súbelo (v=3, v=4…)
          y el navegador baja el archivo nuevo en vez de usar el guardado (sin Ctrl+F5). -->
-    <link rel="stylesheet" href="css/estilos.css?v=63">
-    <link rel="stylesheet" href="css/panel.css?v=63">
+    <link rel="stylesheet" href="css/estilos.css?v=67">
+    <link rel="stylesheet" href="css/panel.css?v=67">
+    <link rel="stylesheet" href="css/menu.css?v=67">
 </head>
 <body>
     <header class="panel-cabecera">
@@ -48,29 +49,31 @@
     </section>
 
     <!-- 2. El panel: se ve cuando la clave es correcta -->
+    <!-- El menú lo dibuja js/menu.js: al costado en computadora, abajo en el celular -->
+    <div class="panel-cuerpo">
+    <nav id="menu-lado" class="menu-lado" aria-label="Secciones"></nav>
     <section id="panel" class="panel-caja" hidden>
-        <!-- Pestañas: como las de un cuaderno. Una muestra productos, la otra pedidos -->
-        <nav class="pestanas" role="tablist">
-            <button class="pestana pestana--activa" type="button" data-vista="productos"><span data-ico="caja"></span> Productos</button>
-            <button class="pestana" type="button" data-vista="pedidos"><span data-ico="boleta"></span> Pedidos <span id="pedidos-nuevos" class="pestana__globo" hidden></span></button>
-            <button class="pestana" type="button" data-vista="ventas"><span data-ico="grafico"></span> Ventas</button>
-        </nav>
+        <h2 id="titulo-seccion" class="titulo-seccion">Inicio</h2>
+
+        <!-- INICIO: cuánto entró hoy, qué hay que atender y (en el celular) los cuadros del menú -->
+        <div id="vista-inicio" data-seccion="inicio">
+            <div id="inicio-hoy"></div>
+            <div class="inicio-atender">
+                <h3>Para atender ahora</h3>
+                <div id="inicio-pendientes"></div>
+            </div>
+            <div id="inicio-cuadros" class="inicio-cuadros"></div>
+        </div>
 
         <!-- VENTA EN TIENDA: arriba de Productos y de Pedidos, siempre a la mano. Abre una
              ventana ENCIMA (como el detalle del catálogo): abajo en celular, al centro en PC -->
-        <button id="abrir-venta" class="item item--agregar item--boton" type="button">
+        <button id="abrir-venta" data-seccion="productos pedidos" class="item item--agregar item--boton" type="button" hidden>
             <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Nueva venta en tienda</span>
-        </button>
-
-        <div id="vista-productos">
-        <!-- Ingreso de mercadería: solo la administradora mete stock (reponer o producto nuevo) -->
-        <button id="abrir-ingreso" class="item item--agregar item--boton solo-admin" type="button">
-            <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Ingreso de mercadería</span>
         </button>
 
         <!-- Categorías y grupos: qué categoría va en qué grupo (Ropa, Calzado...).
              Se guarda en la pestaña "Categorias" de la hoja y el catálogo la usa -->
-        <details id="caja-categorias" class="item item--agregar solo-admin">
+        <details id="caja-categorias" data-seccion="categorias" class="item item--agregar solo-admin">
             <summary><span class="item__mas"><span data-ico="etiqueta"></span></span> <span class="item__nombre">Categorías y grupos</span></summary>
             <div class="editar categorias">
                 <p class="pedido__ayuda">Así se ven en el catálogo: primero el grupo y al tocarlo, sus categorías. Usa ↑ ↓ para cambiar el orden.</p>
@@ -93,7 +96,7 @@
         </details>
 
         <!-- Promociones (3x2 y 3 x monto): se arma la "canasta" y el descuento se aplica solo -->
-        <details id="caja-promos" class="item item--agregar solo-admin">
+        <details id="caja-promos" data-seccion="promos" class="item item--agregar solo-admin">
             <summary><span class="item__mas"><span data-ico="etiqueta"></span></span> <span class="item__nombre">Promociones (3x2 y 3 x monto)</span> <span id="promos-por-aprobar" class="promo-globo" hidden></span></summary>
             <div class="editar">
                 <div id="lista-promos"></div>
@@ -101,6 +104,34 @@
                 <p id="promo-guardado" class="guardado"></p>
             </div>
         </details>
+
+        <!-- Visitas que las clientas agendan en el catálogo: se marca si llegó o no llegó -->
+        <details id="caja-visitas" data-seccion="visitas" class="item item--agregar">
+            <summary><span class="item__mas"><span data-ico="calendario"></span></span> <span class="item__nombre">Visitas agendadas</span> <span id="visitas-cuenta" class="visitas-cuenta"></span></summary>
+            <div class="editar">
+                <div id="lista-visitas"></div>
+                <p id="visitas-guardado" class="guardado" role="status"></p>
+            </div>
+        </details>
+
+        <!-- Feriados y días sueltos sin atención: el catálogo deja de ofrecerlos en "Agenda tu visita" -->
+        <details id="caja-cerrados" data-seccion="visitas" class="item item--agregar solo-admin">
+            <summary><span class="item__mas"><span data-ico="prohibido"></span></span> <span class="item__nombre">Días que no abrimos</span> <span id="cerrados-cuenta" class="visitas-cuenta"></span></summary>
+            <div class="editar">
+                <form id="form-cerrado" class="cerrado-form">
+                    <label class="campo">Día<input name="dia" type="date" required></label>
+                    <button class="btn-secundario" type="submit">Agregar</button>
+                </form>
+                <ul id="lista-cerrados" class="visita-lista"></ul>
+                <p id="cerrados-guardado" class="guardado" role="status"></p>
+            </div>
+        </details>
+
+        <div id="vista-productos" data-seccion="productos">
+        <!-- Ingreso de mercadería: solo la administradora mete stock (reponer o producto nuevo) -->
+        <button id="abrir-ingreso" class="item item--agregar item--boton solo-admin" type="button">
+            <span class="item__mas"><span data-ico="mas"></span></span> <span class="item__nombre">Ingreso de mercadería</span>
+        </button>
 
         <!-- Tablero: el resumen de la tienda. Cada tarjetita filtra la lista -->
         <div id="tablero" class="tablero"></div>
@@ -112,27 +143,7 @@
         </div>
 
         <!-- PEDIDOS (mini-CRM): cada vez que una clienta toca "Pedir por WhatsApp" se anota aquí -->
-        <div id="vista-pedidos" hidden>
-            <!-- Visitas que las clientas agendan en el catálogo: se marca si llegó o no llegó -->
-            <details id="caja-visitas" class="item item--agregar">
-                <summary><span class="item__mas"><span data-ico="calendario"></span></span> <span class="item__nombre">Visitas agendadas</span> <span id="visitas-cuenta" class="visitas-cuenta"></span></summary>
-                <div class="editar">
-                    <div id="lista-visitas"></div>
-                    <p id="visitas-guardado" class="guardado" role="status"></p>
-                </div>
-            </details>
-            <!-- Feriados y días sueltos sin atención: el catálogo deja de ofrecerlos en "Agenda tu visita" -->
-            <details id="caja-cerrados" class="item item--agregar solo-admin">
-                <summary><span class="item__mas"><span data-ico="prohibido"></span></span> <span class="item__nombre">Días que no abrimos</span> <span id="cerrados-cuenta" class="visitas-cuenta"></span></summary>
-                <div class="editar">
-                    <form id="form-cerrado" class="cerrado-form">
-                        <label class="campo">Día<input name="dia" type="date" required></label>
-                        <button class="btn-secundario" type="submit">Agregar</button>
-                    </form>
-                    <ul id="lista-cerrados" class="visita-lista"></ul>
-                    <p id="cerrados-guardado" class="guardado" role="status"></p>
-                </div>
-            </details>
+        <div id="vista-pedidos" data-seccion="pedidos" hidden>
             <div id="resumen-pedidos" class="tablero"></div>
             <div id="estados" class="chips"></div>
             <input id="buscador-pedidos" class="buscador" type="search" placeholder="Buscar por código, producto o clienta...">
@@ -141,12 +152,14 @@
             <button id="recargar-pedidos" class="btn-texto" type="button">↻ Actualizar pedidos</button>
         </div>
 
-        <!-- VENTAS: cuánto se vendió y cuánto se ganó (sale de los pedidos Pagados y Entregados) -->
-        <div id="vista-ventas" hidden>
+        <!-- VENTAS REALIZADAS y ESTADÍSTICAS: comparten los periodos; js/panel.js dibuja lo de cada una -->
+        <div id="vista-ventas" data-seccion="ventas estadisticas" hidden>
             <div id="periodos" class="chips"></div>
             <div id="ventas-resumen"></div>
         </div>
     </section>
+    </div>
+    <nav id="menu-abajo" class="menu-abajo" aria-label="Accesos rápidos" hidden></nav>
 
     <!-- Ventana de NUEVA VENTA EN TIENDA -->
     <!-- Ventanita "Color y tallas de esta foto": sale sola al elegir cada foto en "Agregar producto" -->
@@ -372,10 +385,22 @@
                 <button type="button" class="elegir__cerrar" id="venta-cerrar" aria-label="Cerrar">✕</button>
             </div>
             <form id="form-venta" class="editar">
+                    <!-- Solo queda anotado: la boleta se sigue haciendo en KeyFacil -->
+                    <fieldset class="comprobante">
+                        <legend>Comprobante</legend>
+                        <label><input type="radio" name="comprobante" value="Boleta" checked><span>Boleta</span></label>
+                        <label><input type="radio" name="comprobante" value="Nota de venta"><span>Nota de venta</span></label>
+                    </fieldset>
+                    <fieldset class="comprobante comprobante--tres">
+                        <legend>Cómo lo recibe</legend>
+                        <label><input type="radio" name="entrega" value="Recojo en tienda" checked><span>Recojo en tienda</span></label>
+                        <label><input type="radio" name="entrega" value="Delivery"><span>Delivery</span></label>
+                        <label><input type="radio" name="entrega" value="Envío nacional"><span>Envío nacional</span></label>
+                    </fieldset>
                     <div id="venta-lineas" class="prendas-editor"></div>
                     <div class="campos">
                         <div class="campo">
-                            <span>Descuento <small id="venta-tope" class="caja__detalle"></small></span>
+                            <span>Descuento a toda la venta <small id="venta-tope" class="caja__detalle"></small></span>
                             <div class="descuento-fila">
                                 <select name="tipo_descuento" aria-label="Tipo de descuento">
                                     <option value="soles">S/</option>
@@ -437,9 +462,62 @@
         </div>
     </dialog>
 
-    <script src="js/iconos.js?v=63"></script>
-    <script src="js/promos.js?v=63"></script>
-    <script src="js/armar.js?v=63"></script>
-    <script src="js/panel.js?v=63"></script>
+    <!-- UNA VENTA REALIZADA: la llena js/comprobante.js -->
+    <dialog id="ver-cobro" class="elegir ventana ver-cobro" aria-label="Comprobante">
+        <div class="elegir__caja">
+            <div class="elegir__cabeza">
+                <h3>Comprobante</h3>
+                <button type="button" class="elegir__cerrar" data-comprobante="cerrar" aria-label="Cerrar">✕</button>
+            </div>
+            <div id="ver-cobro-cuerpo"></div>
+        </div>
+    </dialog>
+    <!-- El ticket: solo existe para la impresora -->
+    <div id="papel" aria-hidden="true"></div>
+
+    <!-- EDITAR UNA PRENDA DE LA VENTA: nombre, cantidad y descuento (el precio solo se ve) -->
+    <dialog id="editar-prenda" class="elegir">
+        <form class="elegir__caja" id="form-prenda">
+            <div class="elegir__cabeza">
+                <h3>Editar prenda</h3>
+                <button type="button" class="elegir__cerrar" data-prenda="cancelar" aria-label="Cerrar sin guardar">✕</button>
+            </div>
+            <label class="campo">Nombre en esta venta
+                <input name="nombre" type="text" maxlength="80" autocomplete="off">
+                <small class="caja__detalle">Solo cambia en esta venta. En Productos sigue igual.</small>
+            </label>
+            <div class="prenda-fila">
+                <div class="campo"><span>Precio</span><b id="prenda-precio" class="prenda-precio"></b></div>
+                <div class="campo"><span>Cantidad <small id="prenda-hay" class="caja__detalle"></small></span>
+                    <span class="cantidad-mini cantidad-mini--grande">
+                        <button type="button" data-prenda="menos" aria-label="Uno menos">−</button>
+                        <b id="prenda-cantidad" aria-live="polite"></b>
+                        <button type="button" data-prenda="mas" aria-label="Uno más">+</button>
+                    </span>
+                </div>
+            </div>
+            <div class="campo"><span>Descuento por prenda <small id="prenda-tope" class="caja__detalle"></small></span>
+                <div class="descuento-fila">
+                    <select name="tipo" aria-label="Descuento en soles o porcentaje">
+                        <option value="soles">S/</option>
+                        <option value="porcentaje">%</option>
+                    </select>
+                    <input name="valor" type="number" min="0" step="any" inputmode="decimal" aria-label="Cuánto de descuento por prenda">
+                </div>
+            </div>
+            <p class="prenda-total"><span>Total</span><b id="prenda-total"></b></p>
+            <div class="botones">
+                <button class="btn-principal" type="submit">Guardar</button>
+                <button class="btn-secundario" type="button" data-prenda="cancelar">Cancelar</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="js/iconos.js?v=67"></script>
+    <script src="js/promos.js?v=67"></script>
+    <script src="js/armar.js?v=67"></script>
+    <script src="js/menu.js?v=67"></script>
+    <script src="js/comprobante.js?v=67"></script>
+    <script src="js/panel.js?v=67"></script>
 </body>
 </html>

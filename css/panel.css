@@ -40,7 +40,7 @@
   box-shadow: var(--sombra-tarjeta);
   margin-top: 10px;
 }
-.item summary {
+.item summary, .pedido__abrir {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -859,20 +859,9 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .periodo-nav .chip { font-size: 18px; min-width: 44px; }
 .periodo-nav .chip:disabled { opacity: .35; }
 #ventas-resumen .chips { margin: 8px 0; }
-.venta-dia, .venta-ficha { border: 1px solid var(--color-borde); border-radius: 12px; margin-top: 8px; padding: 0 12px; background: #fff; }
-.venta-dia > .venta-ficha { margin-bottom: 8px; }
-.venta-dia[open] { background: var(--color-fondo); }
-.venta-dia summary, .venta-ficha summary { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; cursor: pointer; font-size: 13px; list-style: none; }
-.venta-dia summary::-webkit-details-marker, .venta-ficha summary::-webkit-details-marker { display: none; }
-.venta-ficha__texto { min-width: 0; }
-.venta-ficha__texto small, .venta-ficha__monto small { display: block; font-size: 12px; color: var(--color-gris); margin-top: 2px; }
-.venta-ficha__monto { text-align: right; white-space: nowrap; }
-.venta-ficha__monto small.texto-gana { color: #1a8a3a; }
-.venta-ficha__monto small.venta-ficha__falta { color: #b86e00; font-weight: 700; }
 .venta-boleta { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; padding-bottom: 12px; }
 .venta-boleta .btn-principal { margin: 0; width: auto; }
 .venta-boleta .btn-secundario, .venta-boleta .guardado { grid-column: 1 / -1; margin: 0; }
-.venta-ficha .caja__detalle { display: block; font-size: 12px; color: var(--color-gris); margin-top: 2px; }
 /* En celular los montos no entraban en 3 columnas */
 @media (max-width: 639px) { #ventas-resumen .tablero { grid-template-columns: repeat(2, 1fr); } }
 
@@ -907,3 +896,25 @@ button.tablero__item.tablero__item--activo::after { content: "✕"; font-size: 1
 .historia { margin-top: 10px; font-size: 13px; }
 .historia summary { cursor: pointer; color: var(--color-gris); }
 .historia .caja__detalle { display: block; font-size: 12px; color: var(--color-gris); }
+
+/* ===== Comprobante (boleta / nota de venta) y editar una prenda de la venta ===== */
+.comprobante { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; padding: 0; border: 0; }
+.comprobante--tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.comprobante--tres span { padding: 4px; font-size: 14px; line-height: 1.2; text-align: center; }
+.comprobante legend { padding: 0; margin-bottom: 6px; font-size: 13px; color: var(--color-gris); }
+.comprobante label { position: relative; cursor: pointer; }
+.comprobante input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.comprobante span { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--color-borde); border-radius: 12px; background: var(--color-blanco); font-size: 15px; font-weight: 600; }
+.comprobante input:checked + span { border-color: var(--color-primario); background: color-mix(in srgb, var(--color-primario) 12%, #fff); color: var(--color-primario); }
+.comprobante input:focus-visible + span { outline: 2px solid var(--color-primario); outline-offset: 2px; }
+.linea-editor__nombre { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.linea-editor__nombre .ico { width: 15px; height: 15px; margin-left: 4px; vertical-align: -2px; color: var(--color-primario); }
+.linea-editor__nombre:focus-visible { outline: 2px solid var(--color-primario); outline-offset: 2px; }
+.prenda-fila { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.prenda-precio { display: flex; align-items: center; min-height: 44px; font-size: 18px; }
+.cantidad-mini--grande { min-height: 44px; gap: 12px; }
+.cantidad-mini--grande button { width: 44px; height: 44px; font-size: 20px; }
+.cantidad-mini--grande b { min-width: 24px; font-size: 18px; }
+.prenda-total { display: flex; justify-content: space-between; align-items: baseline; margin: 4px 0; padding-top: 12px; border-top: 1px solid var(--color-borde); font-size: 15px; }
+.prenda-total b { font-size: 22px; }
+.boleta .linea-foto > span > .caja__detalle { display: block; }
